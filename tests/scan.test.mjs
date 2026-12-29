@@ -23,6 +23,29 @@ test('knows a public Supabase key from a dangerous one', (t) => {
   assert.equal(leads.find((l) => l.file === 'service.js').severity, 'critical');
 });
 
+test('finds secrets in config files and in lower-case names', (t) => {
+  const pw = ['correct', 'horse', '9'].join('-');
+  const root = project(t, {
+    'a.yml': `db:\n  password: ${pw}\n  - api_key: "${pw}" # x`, 'b.properties': `spring.datasource.password=${pw}`, 'c.ini': `token = ${pw}`, '.env.shared': `export ENCRYPTION_KEY=${pw}`,
+    '.npmrc': `//registry.example.com/:_authToken=${pw}`, 'd.js': `const o = { token: '${pw}', jwt_key: "${pw}2" };`,
+    'e.js': `const jwtSecret = process.env.X || '${pw}';\nconst s = cfg.sessionKey ?? "${pw}";\nconst API_SECRET = process.env.API_SECRET || '${pw}';`,
+  });
+  const result = scan(root);
+  const found = Object.fromEntries(['a.yml', 'b.properties', 'c.ini', '.env.shared', '.npmrc', 'd.js', 'e.js'].map((f) => [f, rules(result, f)]));
+  const plain = 'secret:hardcoded-value';
+  assert.deepEqual(found, { 'a.yml': [plain, plain], 'b.properties': [plain], 'c.ini': [plain], '.env.shared': [plain], '.npmrc': ['secret:npm-login'], 'd.js': [plain, plain], 'e.js': ['secret-fallback', 'secret-fallback', 'secret-fallback'] });
+  assert.ok(!JSON.stringify(result).includes(pw));
+});
+
+test('settings that only look like secrets stay quiet', (t) => {
+  const root = project(t, {
+    'a.yml': ['token: ${{ secrets.TOKEN }}', 'password: ${DB_PASSWORD}', 'secret: {{ vault }}', 'password: string', 'password: Contraseña', 'secretName: my-secret-1', 'token_url: https://x.example/1', 'secret: /run/secrets/db1', 'password: !Ref Db1', 'password: your-password-1', 'credentials: https://x.example/1'].join('\n'),
+    '.npmrc': 'save-exact=true\n//r.example/:_authToken=${NPM_TOKEN}',
+    'b.js': ["const token = req.query.token || 'none';", "const f = { passwordField: 'password', token: 'auth_token', tokenUrl: 'https://x.example/1' };", "const tokenType = x || 'Bearer';", "const secret = a || b;", "if (token === 'abc12345') x();"].join('\n'),
+  });
+  assert.deepEqual(scan(root).leads, []);
+});
+
 test('ignores placeholders and environment lookups', (t) => {
   const root = project(t, { 'a.js': 'const api_key = "your-api-key-here";\nconst password = process.env.PASSWORD;\nconst u = "postgres://user:${PASS}@host/db";\n' });
   assert.deepEqual(rules(scan(root)), []);

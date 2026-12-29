@@ -3,7 +3,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix } from 'node:path';
 import { byFolder, changedFiles, git, listFiles } from './repo.mjs';
-import { ASSIGNMENT_RE, SECRET_PATTERNS, isPlaceholder, jwtRole, mask, maskToken, redact } from './secrets.mjs';
+import { SECRET_PATTERNS, assignedSecrets, jwtRole, mask, maskToken, redact } from './secrets.mjs';
 
 const MAX_BYTES = 1_500_000;
 const MAX_LINE = 1_000; // longer lines are read in pieces, and minified files are left out
@@ -30,6 +30,7 @@ const RULES = [
   { id: 'weak-hash', checkpoint: 'bag-check', severity: 'medium', files: CODE, re: /createHash\(\s*["'](?:md5|sha1)["']|hashlib\.(?:md5|sha1)\(|\bmd5\(|MessageDigest\.getInstance\(\s*"(?:MD5|SHA-?1)"/i, hint: 'Fine for checksums, not for passwords or tokens.' },
   { id: 'predictable-token', checkpoint: 'bag-check', severity: 'medium', files: CODE, re: /(?:token|secret|otp|code|session|password|nonce)\w*\s*[:=][^;\n]{0,80}(?:Math\.random\(|\brandom\.(?:random|randint|choice)\()/i, hint: 'Not a cryptographic random source.' },
   { id: 'secret-fallback', endsInSecret: true, checkpoint: 'bag-check', severity: 'high', files: CODE, re: /(?:SECRET|PASSWORD|PRIVATE_KEY|API_KEY|TOKEN)\w{0,40}["'\])]*\s*(?:\|\||\?\?|,)\s*["'][^"']{3,}["']/, hint: 'If the variable is missing, a value from the source code is used.' },
+  { id: 'secret-fallback', endsInSecret: true, checkpoint: 'bag-check', severity: 'high', files: CODE, re: /(?:secret|passw(?:or)?d|passphrase|token|(?:private|api|encryption|signing|jwt|session)_?key)["'\])]{0,3}\s{0,5}(?:(?:=(?![=>])|:)\s{0,5}[\w.$?[\]"'()]{1,100}\s{0,5})?(?:\|\||\?\?)\s{0,5}["'](?!(?:none|null|undefined|unknown|missing|anonymous|guest|bearer|password|token)["'])[^"'\s]{3,}["']/i, hint: 'If the variable is missing, a value from the source code is used.' },
   // ID check
   { id: 'role-from-visitor', checkpoint: 'id-check', severity: 'high', files: JS, re: /\{[^{}]{0,300}\b(?:role|isAdmin|is_admin|permissions)\b[^{}]{0,300}\}\s*=\s*(?:await\s+)?(?:req|request|ctx\.request)\.(?:body|json|query)\b|\breq\.(?:body|query)\.(?:role|isAdmin|is_admin|userId|user_id)\b/, hint: 'Access data taken from the request.' },
   { id: 'default-credentials', endsInSecret: true, checkpoint: 'id-check', severity: 'high', files: CODE, re: /(?:password|passwd|pwd|pass)["']?\s*(?:={1,3}|:)\s*["'](?:admin|administrator|password|passw0rd|root|123456\d*|qwerty|letmein|changeme|secret|default)["']/i, hint: 'Guessable password in code.' },
@@ -70,6 +71,8 @@ const SENSITIVE_FILES = [
   { re: /(?:^|\/)(?:id_rsa|id_ed25519|id_ecdsa)$|\.(?:p12|pfx|jks|keystore)$/, severity: 'high', what: 'Private key or keystore' },
   { re: /(?:^|\/)(?:service-?account[\w-]*|credentials|client_secret[\w.-]*)\.json$/i, severity: 'high', what: 'Cloud credentials file' },
   { re: /\.(?:sqlite3?|db|dump|bak)$|(?:^|\/)(?:dump|backup)[\w.-]*\.sql$/i, severity: 'medium', what: 'Database or backup file' },
+  { re: /(?:^|\/)(?:[._]netrc|\.pgpass|\.htpasswd)$/, severity: 'high', what: 'File with logins' },
+  { re: /(?<!example|sample|template)\.tfvars(?:\.json)?$/, severity: 'medium', what: 'Terraform variables (often hold secrets)' },
   { re: /\.tfstate(?:\.backup)?$/, severity: 'high', what: 'Terraform state (often holds secrets)' },
 ];
 
@@ -216,8 +219,8 @@ export function scan(root, { diffBase = null } = {}) {
         }
       }
       if (!namedSecret) {
-        for (const [, key, value] of content.matchAll(ASSIGNMENT_RE)) {
-          if (!isPlaceholder(value)) add({ rule: 'secret:hardcoded-value', checkpoint: 'bag-check', severity: 'medium', ...at, snippet: `${key} = ${mask(value)}`, hint: 'Literal value assigned to a secret-looking name.' });
+        for (const { name, value, login } of assignedSecrets(content, file)) {
+          add({ rule: login ? 'secret:npm-login' : 'secret:hardcoded-value', checkpoint: 'bag-check', severity: login ? 'high' : 'medium', ...at, snippet: `${name} = ${mask(value)}`, hint: login ? 'Login for a package registry.' : 'Literal value assigned to a secret-looking name.' });
         }
       }
 
@@ -234,7 +237,8 @@ export function scan(root, { diffBase = null } = {}) {
         return;
       }
       for (const rule of RULES) {
-        if (rule.files.test(file) && rule.re.test(content)) {
+        const last = byRule.get(rule.id)?.at(-1); // two patterns can share a name
+        if (rule.files.test(file) && rule.re.test(content) && !(last?.file === file && last.line === at.line)) {
           add({ rule: rule.id, checkpoint: rule.checkpoint, severity: rule.severity, ...at, ...context(file), snippet: snippet(content, rule), hint: rule.hint });
         }
       }
@@ -283,7 +287,7 @@ export function scan(root, { diffBase = null } = {}) {
       }
       if (!found) add({ rule: 'no-lockfile', checkpoint: 'guest-list', severity: 'low', file, line: 1, ...context(file), hint: 'No lockfile: installs are not repeatable.' });
     }
-    const history = git(root, ['log', '--all', '--diff-filter=A', '--name-only', '--format=', '-z', '--', '*.env', '*.env.*', '*.pem', '*id_rsa*', '*.p12']) ?? '';
+    const history = git(root, ['log', '--all', '--diff-filter=A', '--name-only', '--format=', '-z', '--', '*.env', '*.env.*', '*.pem', '*id_rsa*', '*.p12', '*netrc', '*.pgpass', '*.htpasswd', '*.tfvars']) ?? '';
     for (const file of new Set(history.split('\0').map((f) => f.trim()).filter(Boolean))) {
       const sensitive = SENSITIVE_FILES.find((s) => s.re.test(file)) ?? (/\.pem$/.test(file) && { severity: 'medium', what: 'Key or certificate file' });
       if (sensitive && !tracked?.has(file)) {

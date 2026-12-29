@@ -32,6 +32,35 @@ export const SECRET_PATTERNS = [
 export const ASSIGNMENT_RE =
   /\b([A-Za-z0-9_.-]{0,40}(?:password|passwd|secret|api_?key|auth_?token|access_?token|private_?key))["']?\s*(?::|=(?!=)|=>)\s*["'`]([^"'`\s]{6,200})["'`]/gi;
 
+// More ways to write a secret. The name has to end in one of these words, so
+// tokenUrl or passwordField do not count.
+const SECRET_NAME_END = /(?:password|passwd|passphrase|pwd|secret|token|credentials?|(?:api|access|private|signing|encryption|master|client|jwt|session|cookie|storage|account)[_.-]?key)$/i;
+const CONFIG_FILE = /\.(?:ya?ml|properties|ini|conf|cfg|toml|tfvars)$|(?:^|\/)\.env[\w.-]*$/i;
+const CONFIG_LINE_RE = /^\s{0,200}(?:-\s{1,20})?(?:export\s{1,5})?["']?([\w.-]{1,100})["']?\s{0,20}[:=]\s{0,20}["']?([^\s"'#]{6,300})["']?\s{0,50}(?:[#;].{0,1000})?$/;
+const QUOTED_VALUE_RE = /(?<![\w.-])([\w.-]{1,60})["']?\s{0,5}(?::|=(?![=>]))\s{0,5}(["'`])([^"'`\s]{8,200})\2/g;
+const NPM_LOGIN_RE = /(?:^|:)(_authToken|_auth|_password)\s{0,5}=\s{0,5}["']?([^\s"']{6,2000})/;
+
+/** Secrets that are written as "name = value" on this line: { name, value, login }. */
+export function assignedSecrets(line, file) {
+  const found = [...line.matchAll(ASSIGNMENT_RE)].map(([, name, value]) => ({ name, value }));
+  if (line.length <= 2_000) {
+    if (/(?:^|\/)\.npmrc$/.test(file)) {
+      const [, name, value] = NPM_LOGIN_RE.exec(line) ?? [];
+      if (name) found.push({ name, value, login: true });
+    } else if (CONFIG_FILE.test(file)) {
+      const [, name, value] = CONFIG_LINE_RE.exec(line) ?? [];
+      // A value of letters only is a word: "password: string", or a translation.
+      if (name && SECRET_NAME_END.test(name) && !/^\p{L}+$/u.test(value) && !/^[/.!&*|>@{[]|^https?:\/\/[^@]*$|\$\{|\{\{|\(/.test(value)) found.push({ name, value });
+    }
+    // In code a name is often next to another name ("token: 'auth_token'"), so ask for letters and digits.
+    for (const [, name, , value] of line.matchAll(QUOTED_VALUE_RE)) {
+      if (SECRET_NAME_END.test(name) && /\d/.test(value) && /[a-z]/i.test(value) && !/^[/.]|:\/\//.test(value)) found.push({ name, value });
+    }
+  }
+  const seen = new Set();
+  return found.filter(({ value }) => !isPlaceholder(value) && !isHarmless(value) && !seen.has(value) && seen.add(value));
+}
+
 const PLACEHOLDER_RE =
   /^(?:(?:your|my|the|some|insert|replace|change|example|sample|dummy|fake|test|todo|changeme|placeholder)(?![a-z0-9])|your(?:password|secret|key|token)|x{3}|\*+|\.{3}|<|\$\{|\{\{|%|process\.|import\.|os\.)|example\.com|placeholder|_here$/i;
 

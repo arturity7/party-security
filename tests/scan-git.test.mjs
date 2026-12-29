@@ -16,6 +16,11 @@ test('tracked .env is a lead; ignored .env and .env.example are not', (t) => {
   assert.deepEqual(rules(scan(root)), ['sensitive-file-in-history']);
 });
 
+test('files with logins are leads when git tracks them', (t) => {
+  const root = project(t, { '.netrc': 'x', 'a/.pgpass': 'x', '.htpasswd': 'x', 'prod.tfvars': 'x', 'example.tfvars': 'x', '.npmrc': 'save-exact=true' }, { git: true });
+  assert.deepEqual(scan(root).leads.map((l) => l.file).sort(), ['.htpasswd', '.netrc', 'a/.pgpass', 'prod.tfvars']);
+});
+
 test('diff mode looks only at changed files, committed or not', (t) => {
   const root = project(t, { 'old.js': 'eval(x)' }, { git: true });
   run(root, 'checkout', '-qb', 'feature');
