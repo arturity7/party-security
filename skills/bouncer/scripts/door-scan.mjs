@@ -21,7 +21,7 @@ import { RANK, scan } from './lib/scan.mjs';
 import { complain, say } from './lib/text.mjs';
 
 function main(argv) {
-  const opts = { root: '.', diff: null, out: null, failOn: null, prepare: false };
+  const opts = { root: null, diff: null, out: null, failOn: null, prepare: false };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = { '--diff': 'diff', '--out': 'out', '--fail-on': 'failOn' }[argv[i]];
     if (flag) {
@@ -29,12 +29,13 @@ function main(argv) {
       opts[flag] = argv[(i += 1)];
     } else if (argv[i] === '--prepare') opts.prepare = true;
     else if (argv[i].startsWith('-')) throw new Error(`Unknown option ${argv[i]}`);
+    else if (opts.root !== null) throw new Error(`Only one folder at a time: ${opts.root} or ${argv[i]}`); // "--diff main other-folder" is pre-approved text
     else opts.root = argv[i];
   }
   if (opts.prepare && opts.out) throw new Error('--prepare already chooses the output file, so --out cannot be used with it');
   if (opts.failOn && !(opts.failOn in RANK)) throw new Error('--fail-on must be critical, high, medium or low');
 
-  const root = resolve(opts.root);
+  const root = resolve(opts.root ?? '.');
   if (!statSync(root).isDirectory()) throw new Error(`Not a directory: ${root}`);
   // report.mjs only accepts findings that carry this id, so an old or planted file does not count.
   // It also notes which code this is, because a review takes minutes and the code can move on.

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const SKIP_DIRS = new Set([
   '.git', 'node_modules', 'vendor', 'venv', '.venv', '__pycache__', '.next', '.nuxt', '.svelte-kit',
@@ -16,6 +16,7 @@ const TRUSTED_DIR = dirname(process.execPath);
 // or hooks in there can start programs. These win over the project's settings.
 const SAFE_SETTINGS = [
   'core.fsmonitor=false', 'core.hooksPath=/dev/null', 'log.showSignature=false', 'diff.autoRefreshIndex=false', 'core.quotepath=false',
+  'core.ignoreStat=false', 'core.checkStat=default', // compare files properly
 ].flatMap((setting) => ['-c', setting]);
 const SAFE_ENV = {
   GIT_OPTIONAL_LOCKS: '0', // do not write to the index
@@ -44,9 +45,23 @@ function canCompareFiles(root) {
 }
 
 const skipped = (path) => path.split('/').some((part) => SKIP_DIRS.has(part));
-const isRealFile = (path) => {
-  try { return lstatSync(path).isFile(); } catch { return false; } // lstat: never follow symlinks
-};
+
+/** Accepts normal files only. No links, and no file behind a linked folder: that could be anywhere on your machine. */
+function realFiles(root) {
+  const top = realpathSync(root);
+  const folders = new Map(); // folder -> is it really inside the project?
+  const inside = (folder) => {
+    if (!folders.has(folder)) {
+      const place = relative(join(top, folder), realpathSync(join(root, folder)));
+      folders.set(folder, place === '');
+    }
+    return folders.get(folder);
+  };
+  return (file) => {
+    if (isAbsolute(file)) return false;
+    try { return lstatSync(join(root, file)).isFile() && inside(dirname(file)); } catch { return false; }
+  };
+}
 
 function walk(root, dir = root, found = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -63,8 +78,9 @@ function walk(root, dir = root, found = []) {
 export function listFiles(root) {
   const tracked = git(root, ['ls-files', '-z']);
   if (tracked === null) return { files: walk(root), tracked: null };
+  const isReal = realFiles(root);
   const all = git(root, ['ls-files', '-z', '-c', '-o', '--exclude-standard']) ?? tracked;
-  const files = [...new Set(all.split('\0').filter(Boolean))].filter((f) => !skipped(f) && isRealFile(join(root, f)));
+  const files = [...new Set(all.split('\0').filter(Boolean))].filter((f) => !skipped(f) && isReal(f));
   return { files, tracked: new Set(tracked.split('\0').filter(Boolean)) };
 }
 
@@ -79,9 +95,15 @@ export function changedFiles(root, base) {
   return new Set((diff + untracked).split('\0').filter(Boolean));
 }
 
+/** Files that git was told not to compare (assume-unchanged, or skip-worktree while the file is there). */
+function hasHiddenFiles(root) {
+  const list = git(root, ['ls-files', '-v', '-z']);
+  return list === null || list.split('\0').some((line) => /^[a-z]/.test(line) || (line[0] === 'S' && existsSync(join(root, line.slice(2)))));
+}
+
 /** dirty: true, false, or null when it is not known. */
 export function snapshot(root) {
   const commit = git(root, ['rev-parse', 'HEAD'])?.trim() || null;
-  const status = canCompareFiles(root) ? git(root, ['status', '--porcelain', '--ignore-submodules=dirty']) : null;
+  const status = canCompareFiles(root) && !hasHiddenFiles(root) ? git(root, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=dirty']) : null;
   return { commit, dirty: status === null ? null : status.trim() !== '' };
 }

@@ -47,8 +47,9 @@ function problem() {
   if (!verdict.commit) return `The last review was not tied to a commit. ${again}`;
   if (prePush && pushed().some((commit) => commit !== verdict.commit)) return `This push has commits that the last review did not look at. ${again}`;
   if (!prePush && verdict.commit !== now.commit) return `The code changed since the last review. ${again}`;
-  if (verdict.dirty === null) return 'The last review could not tell if there were uncommitted changes. The project has git filters in its own .git/config.';
+  if (verdict.dirty === null) return 'The last review could not tell if there were uncommitted changes. Git filters in .git/config, or files marked assume-unchanged or skip-worktree, hide them.';
   if (verdict.dirty !== false) return 'The last review included uncommitted changes. Commit them and run the bouncer again.';
+  if (!prePush && now.dirty === null) return 'It is not clear if there are uncommitted changes. Git filters in .git/config, or files marked assume-unchanged or skip-worktree, hide them.';
   if (!prePush && now.dirty !== false) return 'There are uncommitted changes that nobody reviewed. Commit them and run the bouncer again.';
   if (verdict.scope !== 'full project' && !args.includes('--allow-diff')) return `The last review was not a full one (${verdict.scope ?? 'scope unknown'}). Run the bouncer without --diff, or call the gate with --allow-diff.`;
 

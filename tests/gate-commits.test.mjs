@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { cli, cliWith, commit, doc, finding, project, run, save, write } from './helpers.mjs';
@@ -53,4 +53,22 @@ test('gate: the verdict belongs to the code that was scanned', (t) => {
   assert.equal(cli('report.mjs', root).code, 0);
   assert.match(readFileSync(join(root, '.party-security', 'report.md'), 'utf8'), /changed during the review/);
   assert.match(cli('gate.mjs', root).out, /changed while/);
+});
+
+test('gate: git settings cannot hide a change', (t) => {
+  const root = reviewed(t);
+  const code = () => cli('gate.mjs', root).code;
+  run(root, 'config', 'status.showUntrackedFiles', 'no');
+  assert.equal(code(), 0);
+  write(root, { 'evil.js': 'eval(x)' });
+  assert.equal(code(), 1, 'a new file');
+  rmSync(join(root, 'evil.js'));
+  for (const flag of ['assume-unchanged', 'skip-worktree']) {
+    run(root, 'update-index', `--${flag}`, 'app.js');
+    write(root, { 'app.js': 'eval(x)\n' });
+    assert.equal(code(), 1, flag);
+    run(root, 'update-index', `--no-${flag}`, 'app.js');
+    run(root, 'checkout', '-q', '--', 'app.js');
+    assert.equal(code(), 0);
+  }
 });

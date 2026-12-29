@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, symlinkSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { scan } from '../skills/bouncer/scripts/lib/scan.mjs';
@@ -64,4 +64,20 @@ test('the lead list is printed without terminal codes', (t) => {
   const { out } = cli('door-scan.mjs', root);
   assert.ok(!out.includes('\x1b'));
   assert.match(out, /a\?\[2J\?b\.js:1/);
+});
+
+test('does not read files behind a linked folder', (t) => {
+  const outside = project(t, { 'k.js': 'eval(secretOfAnotherProject)' });
+  const root = project(t, { 'cfg/k.js': 'eval(x)', 'a.js': 'eval(x)' }, { git: true });
+  rmSync(join(root, 'cfg'), { recursive: true });
+  symlinkSync(outside, join(root, 'cfg'), 'junction');
+  assert.deepEqual(scan(root).leads.map((l) => l.file), ['a.js']);
+});
+
+test('looks at one folder only', (t) => {
+  const root = project(t, { 'a.js': 'x' }, { git: true });
+  const other = project(t, { '.party-security/findings.json': 'keep me' });
+  assert.equal(cli('door-scan.mjs', root, '--prepare', '--diff', 'main', other).code, 2);
+  assert.deepEqual(readdirSync(join(other, '.party-security')), ['findings.json']);
+  assert.equal(existsSync(join(root, '.party-security')), false);
 });
