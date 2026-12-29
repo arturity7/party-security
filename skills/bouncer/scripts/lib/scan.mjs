@@ -138,14 +138,14 @@ export function scan(root, { diffBase = null } = {}) {
       if (lock) return;
 
       let namedSecret = false;
-      for (const { id, label, re } of SECRET_PATTERNS) {
+      for (const { id, label, re, severity: usual = 'high' } of SECRET_PATTERNS) {
         for (const found of content.matchAll(re)) {
           const [match] = found;
           namedSecret = true;
           const role = id === 'jwt' ? jwtRole(match) : null;
           if (role === 'anon') continue; // public by design
           const local = id === 'url-credentials' && LOCAL_HOST.test(content.slice(found.index + match.length));
-          const severity = role === 'service_role' ? 'critical' : id === 'jwt' || local ? 'medium' : 'high';
+          const severity = role === 'service_role' ? 'critical' : id === 'jwt' || local ? 'medium' : usual;
           add({ rule: `secret:${id}`, checkpoint: 'bag-check', severity, ...at, snippet: mask(match), hint: role === 'service_role' ? 'Supabase service_role key: bypasses every access rule.' : `${label} in a file.` });
         }
       }

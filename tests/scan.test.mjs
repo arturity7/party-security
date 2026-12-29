@@ -134,3 +134,43 @@ test('many harmless leads do not push out a serious one', (t) => {
   const marked = scan(project(t, { 'docs/a.js': 'eval(x)\n'.repeat(30), 'z.js': 'eval(x)' })).leads;
   assert.ok(marked.some((l) => l.file === 'z.js'));
 });
+
+test('hides secrets in every common shape', () => {
+  const pw = ['correct', 'horse', '9'].join('-');
+  const word = ['correct', 'horse'].join('');
+  const hidden = {
+    [pw]: [
+      `DB_PASSWORD=${pw}`, `export SECRET_KEY=${pw}`, `GITHUB_TOKEN=${pw} npm publish`, `password: ${pw}`, `  db_password: ${pw} # main`, `password = ${pw}`,
+      `Server=db;User=sa;Password=${pw};Encrypt=true`, `redis://:${pw}@cache:6379`, `Authorization: Bearer ${pw}-abcdef`, `https://api.example.com/?api_key=${pw}&page=2`,
+      `const jwtSecret = process.env.JWT || "x"; const password = "${pw}"`, `JWT_SECRET || '${pw}'`, `"password": "${pw}"`,
+    ],
+    [word]: [`DB_PASSWORD=${word}`, `user: bob\npassword: ${word}\nhost: db`, `Server=db;Password=${word};`],
+    'my real pass 1': ["password = 'my real pass 1'"],
+    test1234: ['password: "test1234"'],
+    abc: ['password = "abc"'],
+    'pa,ss;1': ['API_KEY=pa,ss;1'],
+    [['sk', 'test', 'a1B2c3D4'.repeat(3)].join('_')]: [`x ${['sk', 'test', 'a1B2c3D4'.repeat(3)].join('_')}`],
+    [`hf_${'aB3'.repeat(11)}`]: [`x hf_${'aB3'.repeat(11)}`],
+    ['Ab1+'.repeat(20)]: [`AccountName=a;AccountKey=${'Ab1+'.repeat(20)}==;`],
+  };
+  for (const [value, texts] of Object.entries(hidden)) for (const text of texts) {
+    const once = redact(text);
+    assert.ok(!once.includes(value), `${text} -> ${once}`);
+    assert.equal(redact(once), once, 'redacting twice changes nothing');
+  }
+});
+
+test('leaves code and sentences readable', () => {
+  for (const text of [
+    'const password = req.body.password;', 'const token = await createToken(user.id, 30);', 'password: string;', 'interface A {\n  password: string\n}',
+    'Password: the owner picks it.', 'The token: it never expires.', 'DB_PASSWORD=${DB_PASSWORD}', 'API_KEY=<your key>', 'password: $DB_PASSWORD', 'if (password === input) return;',
+    'WHERE email = $1 AND password_hash = $2', '"jsonwebtoken": "^9.0.2",', 'Leads that start with `secret:` and `file` come first.', 'It misses `DB_PASSWORD=...` in `.env`.',
+    'login({ email, password: hash })', 'token: crypto.randomBytes(32)', 'const secret = process.env.SECRET;', 'Uses `verify(token, secret)` in `src/auth.js:12`.',
+  ]) assert.equal(redact(text), text);
+});
+
+test('masking stays fast on a hostile text', () => {
+  const start = Date.now();
+  for (const piece of ['password', 'password=', 'password: ', 'a:', 'Bearer ', 'token"  ', 'x://:', 'secret || ']) redact(piece.repeat(20_000));
+  assert.ok(Date.now() - start < 5_000, `took ${Date.now() - start} ms`);
+});
