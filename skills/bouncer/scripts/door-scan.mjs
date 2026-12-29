@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+// The metal detector: a fast, offline pattern sweep. It produces LEADS for the
+// agents to look into, not findings. It reads files and writes one JSON file.
+//
+//   node door-scan.mjs [root] [--diff <base>] [--out <file>] [--fail-on critical|high|medium]
+//
+// Exit codes: 0 done, 1 --fail-on threshold reached, 2 usage or runtime error.
+
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { safeWrite } from './lib/output.mjs';
+import { RANK, scan } from './lib/scan.mjs';
+
+function main(argv) {
+  const opts = { root: '.', diff: null, out: null, failOn: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const flag = { '--diff': 'diff', '--out': 'out', '--fail-on': 'failOn' }[argv[i]];
+    if (flag) {
+      if (argv[i + 1] === undefined) throw new Error(`${argv[i]} needs a value`);
+      opts[flag] = argv[(i += 1)];
+    } else if (argv[i].startsWith('-')) throw new Error(`Unknown option ${argv[i]}`);
+    else opts.root = argv[i];
+  }
+  if (opts.failOn && !(opts.failOn in RANK)) throw new Error('--fail-on must be critical, high, medium or low');
+
+  const root = resolve(opts.root);
+  if (!statSync(root).isDirectory()) throw new Error(`Not a directory: ${root}`);
+  const result = scan(root, { diffBase: opts.diff });
+  if (opts.out) {
+    safeWrite(opts.out, `${JSON.stringify(result, null, 2)}\n`);
+  }
+
+  console.log(`Door scan: ${result.files_scanned} files, ${result.leads.length} leads (${result.scope})`);
+  for (const lead of result.leads.slice(0, 60)) {
+    console.log(`  ${lead.severity.padEnd(8)} ${lead.rule.padEnd(26)} ${lead.file}${lead.line ? `:${lead.line}` : ''}${lead.likely_not_production ? ' (test/docs)' : ''}`);
+  }
+  if (result.leads.length > 60) console.log(`  … ${result.leads.length - 60} more in the JSON output (--out)`);
+  for (const c of result.capped) console.log(`  note: ${c.rule} matched ${c.total} times, first ${c.shown} listed`);
+  if (result.not_scanned.length) console.log(`  note: ${result.not_scanned.length} file(s) not scanned (too large or unreadable)`);
+  console.log('Leads are places to look, not confirmed problems.');
+
+  const failing = opts.failOn && result.leads.some((l) => !l.likely_not_production && RANK[l.severity] >= RANK[opts.failOn]);
+  return failing ? 1 : 0;
+}
+
+try {
+  process.exitCode = main(process.argv.slice(2));
+} catch (error) {
+  console.error(`door-scan: ${error.message}`);
+  process.exitCode = 2;
+}

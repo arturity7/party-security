@@ -1,0 +1,189 @@
+// Pattern sweep. Everything here is a LEAD: a place to look, not a finding.
+
+import { readFileSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { changedFiles, git, listFiles } from './repo.mjs';
+import { ASSIGNMENT_RE, SECRET_PATTERNS, isPlaceholder, jwtRole, mask, redact } from './secrets.mjs';
+
+const MAX_BYTES = 1_500_000;
+const MAX_LINE = 1_000; // code rules skip minified lines; secret rules do not
+const MAX_PER_RULE = 25;
+export const RANK = { critical: 3, high: 2, medium: 1, low: 0 };
+
+const JS = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/i;
+const PY = /\.py$/i;
+const CODE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|php|go|java|kt|cs|rs|ex|exs)$/i;
+const BINARY = /\.(?:png|jpe?g|gif|webp|avif|ico|icns|pdf|zip|gz|tgz|br|7z|rar|jar|woff2?|ttf|otf|eot|mp[34]|mov|webm|wav|wasm|exe|dll|so|dylib|bin|class|pyc|lockb)$/i;
+const LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|uv\.lock|Pipfile\.lock|Cargo\.lock|composer\.lock|Gemfile\.lock|go\.sum)$/;
+const NOT_PRODUCTION = /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|examples?|mocks?|__mocks__|docs?)\/|\.(?:test|spec)\.\w+$|\.md$/i;
+
+// { id, checkpoint, severity, files, re, hint }
+const RULES = [
+  // Bag check
+  { id: 'public-env-secret', checkpoint: 'bag-check', severity: 'high', files: /./, re: /\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|PUBLIC)_\w*(?:SECRET|SERVICE_ROLE|PRIVATE|PASSWORD)\w*/, hint: 'This prefix ships the value to every browser.' },
+  { id: 'weak-hash', checkpoint: 'bag-check', severity: 'medium', files: CODE, re: /createHash\(\s*["'](?:md5|sha1)["']|hashlib\.(?:md5|sha1)\(|\bmd5\(|MessageDigest\.getInstance\(\s*"(?:MD5|SHA-?1)"/i, hint: 'Fine for checksums, not for passwords or tokens.' },
+  { id: 'predictable-token', checkpoint: 'bag-check', severity: 'medium', files: CODE, re: /(?:token|secret|otp|code|session|password|nonce)\w*\s*[:=][^;\n]{0,80}(?:Math\.random\(|\brandom\.(?:random|randint|choice)\()/i, hint: 'Not a cryptographic random source.' },
+  // ID check
+  { id: 'default-credentials', checkpoint: 'id-check', severity: 'high', files: CODE, re: /(?:password|passwd|pwd|pass)["']?\s*(?:={1,3}|:)\s*["'](?:admin|administrator|password|passw0rd|root|123456\d*|qwerty|letmein|changeme|secret|default)["']/i, hint: 'Guessable password in code.' },
+  { id: 'jwt-not-verified', checkpoint: 'id-check', severity: 'high', files: CODE, re: /["']?verify_signature["']?\s*[:=]\s*False|algorithms?["']?\s*[:=]\s*\[?\s*["']none["']/i, hint: 'Token signature is not checked.' },
+  { id: 'jwt-decode', checkpoint: 'id-check', severity: 'medium', files: JS, re: /\bjwt\.decode\(|\bjwtDecode\(|\bjwt_decode\(/, hint: 'Decoding is not verifying. Is it used for an access decision?' },
+  { id: 'client-role-check', checkpoint: 'id-check', severity: 'medium', files: JS, re: /localStorage\.getItem\(\s*["'](?:role|is_?admin|admin|user_?role|permissions?)["']/i, hint: 'The visitor controls localStorage.' },
+  // Pat-down
+  { id: 'sql-string-building', checkpoint: 'pat-down', severity: 'high', files: CODE, re: /(?:["'`]|f["'])\s*(?:SELECT\s.{1,200}\sFROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)\b.{0,300}(?:\$\{|["']\s*(?:\+|\.|%)\s*[\w$(]|\{\w+[\w.[\]]*\})/i, hint: 'SQL built from strings. Tagged templates (sql`...`) are usually safe.' },
+  { id: 'raw-query', checkpoint: 'pat-down', severity: 'high', files: CODE, re: /\$(?:queryRawUnsafe|executeRawUnsafe)\(|\bsql\.raw\(/, hint: 'Raw query API with escaping turned off.' },
+  { id: 'shell-command', checkpoint: 'pat-down', severity: 'high', files: CODE, re: /\b(?:exec|execSync)\(\s*(?:`[^`]*\$\{|["'][^"']*["']\s*\+)|shell\s*=\s*True|\bos\.system\(|\bshell_exec\(/, hint: 'Command goes through a shell.' },
+  { id: 'dynamic-code', checkpoint: 'pat-down', severity: 'high', files: CODE, re: /(?<![\w.])eval\(|new Function\(|\bvm\.runIn\w*Context\(/, hint: 'Runs text as code.' },
+  { id: 'raw-html', checkpoint: 'pat-down', severity: 'medium', files: /./, re: /dangerouslySetInnerHTML|\.(?:inner|outer)HTML\s*\+?=|\bv-html=|\{@html\b|\|\s*safe\b|\bmark_safe\(|document\.write\(|\{!!/, hint: 'HTML escaping is bypassed.' },
+  { id: 'unsafe-deserialization', checkpoint: 'pat-down', severity: 'high', files: CODE, re: /\bpickle\.loads?\(|\byaml\.load\((?![^)]*Safe)|\bunserialize\(|\bMarshal\.load\(|new ObjectInputStream\(/, hint: 'Can run code if the data comes from outside.' },
+  { id: 'mass-assignment', checkpoint: 'pat-down', severity: 'medium', files: JS, re: /(?:\.(?:create|update|insert|updateOne|findByIdAndUpdate|findOneAndUpdate|assign)\([^;\n]{0,120}|\.\.\.)(?:req|request|ctx\.request)\.body\b(?!\.)/, hint: 'Whole request body reaches the model. Can the visitor set role or price?' },
+  // Perimeter
+  { id: 'cors-open', checkpoint: 'perimeter', severity: 'medium', files: /./, re: /Access-Control-Allow-Origin["']?\s*[:,=]\s*["']?\*|\borigin:\s*(?:true|["']\*["'])|allow_origins\s*=\s*\[\s*["']\*["']|CORS_(?:ORIGIN_)?ALLOW_ALL(?:_ORIGINS)?\s*=\s*True/i, hint: 'Any website can call this. Worst when cookies are allowed too.' },
+  { id: 'debug-on', checkpoint: 'perimeter', severity: 'medium', files: CODE, re: /^\s*DEBUG\s*=\s*True\b|\.run\([^)]*debug\s*=\s*True/, hint: 'Debug pages leak source and settings.' },
+  { id: 'tls-verify-off', checkpoint: 'perimeter', severity: 'high', files: CODE, re: /rejectUnauthorized:\s*false|NODE_TLS_REJECT_UNAUTHORIZED["'\]]*\s*=\s*["']?0|\bverify\s*=\s*False\b|InsecureSkipVerify:\s*true|CURLOPT_SSL_VERIFYPEER\s*,\s*(?:false|0)/, hint: 'Certificate checking is off.' },
+  { id: 'cookie-flags-off', checkpoint: 'perimeter', severity: 'medium', files: CODE, re: /\bhttpOnly:\s*false|\bhttponly\s*=\s*False/, hint: 'Scripts can read this cookie.' },
+  { id: 'open-to-world', checkpoint: 'perimeter', severity: 'medium', files: /\.(?:tf|ya?ml|json|bicep)$/i, re: /0\.0\.0\.0\/0|"?Principal"?\s*[:=]\s*"?\*|public-read(?:-write)?\b/, hint: 'Reachable by everyone. Expected for ports 80/443 only.' },
+  { id: 'docker-privileged', checkpoint: 'perimeter', severity: 'high', files: /\.ya?ml$/i, re: /^\s*privileged:\s*true|\/var\/run\/docker\.sock/, hint: 'Container can take over the host.' },
+  { id: 'open-rules', checkpoint: 'perimeter', severity: 'high', files: /(?:\.rules|rules\.json)$/i, re: /allow\s+[\w,\s]+:\s*if\s+true|"\.(?:read|write)"\s*:\s*"?true/, hint: 'Firebase rules let anyone in.' },
+  { id: 'rls-always-true', checkpoint: 'id-check', severity: 'medium', files: /\.sql$/i, re: /\b(?:using|with\s+check)\s*\(\s*true\s*\)/i, hint: 'Policy lets everyone through. Only right for public data.' },
+  // Guest list
+  { id: 'gha-pr-target', checkpoint: 'guest-list', severity: 'high', files: /(?:^|\/)\.github\/workflows\/.*\.ya?ml$/, re: /\bpull_request_target\b/, hint: 'Dangerous if it checks out or runs PR code.' },
+  { id: 'gha-injection', checkpoint: 'guest-list', severity: 'high', files: /(?:^|\/)\.github\/workflows\/.*\.ya?ml$/, re: /\$\{\{\s*github\.(?:event\.(?:issue|pull_request|comment|review|discussion|head_commit)\.[\w.]*(?:title|body|message|ref|label|name)|head_ref)/, hint: 'Attacker-written text. Unsafe inside a run: block.' },
+  { id: 'gha-unpinned', checkpoint: 'guest-list', severity: 'low', files: /(?:^|\/)\.github\/workflows\/.*\.ya?ml$/, re: /\buses:\s*(?!\.\/|docker:|actions\/|github\/)[\w.-]+\/[^@\s]+@(?![0-9a-f]{40}\b)\S+/, hint: 'Third-party action on a tag that can be moved.' },
+  { id: 'pipe-to-shell', checkpoint: 'guest-list', severity: 'medium', files: /(?:Dockerfile[^/]*|\.(?:sh|ya?ml))$/i, re: /\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b/, hint: 'Runs whatever the remote server returns.' },
+  // Floor patrol
+  { id: 'swallowed-error', checkpoint: 'floor-patrol', severity: 'low', files: CODE, re: /catch\s*(?:\([^)]*\))?\s*\{\s*\}|^\s*except(?:\s+Exception)?\s*:\s*pass\b/, hint: 'Error disappears. Dangerous around auth and payments.' },
+  { id: 'error-to-client', checkpoint: 'floor-patrol', severity: 'medium', files: JS, re: /\bres\.(?:status\([^)]*\)\.)?(?:send|json)\([^;\n]*\b(?:err|error|e)\.stack\b/, hint: 'Stack trace sent to the visitor.' },
+];
+
+const SENSITIVE_FILES = [
+  { re: /(?:^|\/)\.env(?:\.(?!example$|sample$|template$|dist$|defaults$)[\w.-]+)?$/, severity: 'high', what: 'Environment file' },
+  { re: /(?:^|\/)(?:id_rsa|id_ed25519|id_ecdsa)$|\.(?:p12|pfx|jks|keystore)$/, severity: 'high', what: 'Private key or keystore' },
+  { re: /(?:^|\/)(?:service-?account[\w-]*|credentials|client_secret[\w.-]*)\.json$/i, severity: 'high', what: 'Cloud credentials file' },
+  { re: /\.(?:sqlite3?|db|dump|bak)$|(?:^|\/)(?:dump|backup)[\w.-]*\.sql$/i, severity: 'medium', what: 'Database or backup file' },
+  { re: /\.tfstate(?:\.backup)?$/, severity: 'high', what: 'Terraform state (often holds secrets)' },
+];
+
+const LOCKFILES_FOR = {
+  'package.json': ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb'],
+  Pipfile: ['Pipfile.lock'],
+  'Cargo.toml': ['Cargo.lock'],
+  'composer.json': ['composer.lock'],
+  Gemfile: ['Gemfile.lock'],
+};
+
+export function scan(root, { diffBase = null } = {}) {
+  const { files: allFiles, tracked } = listFiles(root);
+  const only = diffBase ? changedFiles(root, diffBase) : null;
+  const files = only ? allFiles.filter((f) => only.has(f)) : allFiles;
+
+  const leads = [];
+  const counts = {};
+  const notScanned = [];
+  const add = (lead) => {
+    counts[lead.rule] = (counts[lead.rule] ?? 0) + 1;
+    if (counts[lead.rule] <= MAX_PER_RULE) leads.push(lead);
+  };
+
+  const tables = new Map(); // table name -> where it was created
+  const protectedTables = new Set();
+  let usesSupabase = allFiles.some((f) => /(?:^|\/)supabase\/(?:migrations|config\.toml)/.test(f));
+
+  for (const file of files) {
+    const sensitive = SENSITIVE_FILES.find((s) => s.re.test(file));
+    if (sensitive && tracked?.has(file)) {
+      add({ rule: 'sensitive-file-tracked', checkpoint: 'bag-check', severity: sensitive.severity, file, line: 1, hint: `${sensitive.what} is committed to git.` });
+    }
+    if (BINARY.test(file)) continue;
+
+    const path = join(root, file);
+    let text;
+    try {
+      if (statSync(path).size > MAX_BYTES) { notScanned.push({ file, reason: 'larger than 1.5 MB' }); continue; }
+      text = readFileSync(path, 'utf8');
+    } catch {
+      notScanned.push({ file, reason: 'unreadable' });
+      continue;
+    }
+    if (text.includes('\0')) continue;
+    if (/@supabase\/|\bsupabase\b.*\bcreateClient\b/.test(text)) usesSupabase = true;
+
+    const lock = LOCKFILE.test(file);
+    const demote = NOT_PRODUCTION.test(file);
+    text.split(/\r?\n/).forEach((content, index) => {
+      const at = { file, line: index + 1, ...(demote && { likely_not_production: true }) };
+      if (lock) return;
+
+      let namedSecret = false;
+      for (const { id, label, re } of SECRET_PATTERNS) {
+        for (const [match] of content.matchAll(re)) {
+          namedSecret = true;
+          const role = id === 'jwt' ? jwtRole(match) : null;
+          if (role === 'anon') continue; // public by design
+          const severity = role === 'service_role' ? 'critical' : id === 'jwt' ? 'medium' : 'high';
+          add({ rule: `secret:${id}`, checkpoint: 'bag-check', severity, ...at, snippet: mask(match), hint: role === 'service_role' ? 'Supabase service_role key: bypasses every access rule.' : `${label} in a file.` });
+        }
+      }
+      if (!namedSecret) {
+        for (const [, key, value] of content.matchAll(ASSIGNMENT_RE)) {
+          if (!isPlaceholder(value)) add({ rule: 'secret:hardcoded-value', checkpoint: 'bag-check', severity: 'medium', ...at, snippet: `${key} = ${mask(value)}`, hint: 'Literal value assigned to a secret-looking name.' });
+        }
+      }
+
+      if (content.length > MAX_LINE) return;
+      for (const rule of RULES) {
+        if (rule.files.test(file) && rule.re.test(content)) {
+          add({ rule: rule.id, checkpoint: rule.checkpoint, severity: rule.severity, ...at, snippet: redact(content.trim()).slice(0, 200), hint: rule.hint });
+        }
+      }
+    });
+
+    if (/\.sql$/i.test(file)) {
+      const sql = text.replace(/--[^\n]*/g, (comment) => ' '.repeat(comment.length));
+      const name = (raw) => raw.replace(/"/g, '').toLowerCase().replace(/^public\./, '');
+      for (const m of sql.matchAll(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?([\w."]+)/gi)) {
+        tables.set(name(m[1]), { file, line: sql.slice(0, m.index).split('\n').length });
+      }
+      for (const m of sql.matchAll(/\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w."]+)\s+enable\s+row\s+level\s+security/gi)) {
+        protectedTables.add(name(m[1]));
+      }
+    }
+    if (/(?:^|\/)Dockerfile[^/]*$/i.test(file) && !/^\s*USER\s+(?!root\b|0\b)/im.test(text)) {
+      add({ rule: 'docker-root', checkpoint: 'perimeter', severity: 'low', file, line: 1, hint: 'No USER line: the container may run as root.' });
+    }
+  }
+
+  // Checks that need the whole project; a diff alone would give wrong answers.
+  if (!only) {
+    if (usesSupabase) {
+      for (const [table, at] of tables) {
+        if (!table.includes('.') && !protectedTables.has(table)) {
+          add({ rule: 'supabase-no-rls', checkpoint: 'id-check', severity: 'high', ...at, snippet: `table ${table}`, hint: 'No "enable row level security" found for this table.' });
+        }
+      }
+    }
+    const present = new Set(allFiles);
+    for (const file of allFiles) {
+      const locks = LOCKFILES_FOR[basename(file)];
+      if (!locks) continue;
+      let dir = dirname(file);
+      let found = false;
+      for (;;) { // workspaces keep the lockfile in a parent folder
+        found = locks.some((l) => present.has(dir === '.' ? l : `${dir}/${l}`));
+        if (found || dir === '.') break;
+        dir = dirname(dir);
+      }
+      if (!found) add({ rule: 'no-lockfile', checkpoint: 'guest-list', severity: 'low', file, line: 1, hint: 'No lockfile: installs are not repeatable.' });
+    }
+    const history = git(root, ['log', '--all', '--diff-filter=A', '--name-only', '--format=', '-z', '--', '*.env', '*.env.*', '*.pem', '*id_rsa*', '*.p12']) ?? '';
+    for (const file of new Set(history.split('\0').map((f) => f.trim()).filter(Boolean))) {
+      const sensitive = SENSITIVE_FILES.find((s) => s.re.test(file)) ?? (/\.pem$/.test(file) && { severity: 'medium', what: 'Key or certificate file' });
+      if (sensitive && !tracked?.has(file)) {
+        add({ rule: 'sensitive-file-in-history', checkpoint: 'bag-check', severity: sensitive.severity, file, line: null, hint: `${sensitive.what} was committed before and is still in git history.` });
+      }
+    }
+  }
+
+  leads.sort((a, b) => RANK[b.severity] - RANK[a.severity] || a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
+  const capped = Object.entries(counts).filter(([, n]) => n > MAX_PER_RULE).map(([rule, total]) => ({ rule, shown: MAX_PER_RULE, total }));
+  return { scope: only ? `changes since ${diffBase}` : 'full project', files_scanned: files.length, leads, capped, not_scanned: notScanned };
+}
