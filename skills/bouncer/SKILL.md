@@ -84,7 +84,7 @@ Merge duplicates: one root cause is one finding with several locations. Then sen
 
 Use their answers as they are: `confirmed`, `needs_review` or `rejected`, with their corrected severity. Do not turn a `needs_review` into `confirmed` because it sounds serious. Check low findings yourself by reading the code again.
 
-Then go through the `critical` and `high` leads in `leads.json`. Each one needs an answer: a finding, or a rejected entry that says why it is harmless. Name the lead's `rule` in the `leads` field of that entry. Also look at every file and folder in `not_scanned`. The report script checks both.
+Then go through the `critical` and `high` leads in `leads.json`. Each one needs an answer: a finding, or a rejected entry that says why it is harmless. Name the lead's `rule` in the `leads` field of that entry, and put its exact file and line in `locations`. One entry can answer several leads if it lists the line of each. Also look at every file and folder in `not_scanned`. The report script checks both.
 
 ### 5. Write it down
 
@@ -106,7 +106,7 @@ Answer in the user's language. The details are in the report, so keep this easy 
 
 1. The verdict and the one-line reason.
 2. The findings that matter most, two or three plain sentences each: what is wrong, where, what someone could do with it, and the first step of the fix. Explain a technical word when you use it. List the others in one line each.
-3. What was not checked, and how many serious leads were let go as harmless, if the script says so.
+3. What was not checked, and how many serious leads were let go as harmless or rated lower, if the script says so.
 4. The paths of `report.html` (for people, with every detail) and `FIX-PLAN.md` (for their Claude). The `.party-security/` folder has its own `.gitignore`, so Git already leaves it out.
 5. How to continue: "Say *fix it* and I will work through FIX-PLAN.md", then stop.
 

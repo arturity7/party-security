@@ -122,13 +122,15 @@ test('does not write through a planted symlink', (t) => {
 test('a serious lead cannot be forgotten', (t) => {
   const lead = { rule: 'supabase-no-rls', checkpoint: 'id-check', severity: 'high', file: 'app.js', line: 2 };
   const open = (d, l = lead) => unansweredLeads(d, { leads: [l] }).length;
-  const answer = (extra = {}) => doc([finding({ leads: [lead.rule], ...extra })]);
+  const answer = (extra = {}) => doc([finding({ leads: [lead.rule], locations: [{ file: 'app.js', line: 2 }], ...extra })]);
   assert.equal(open(doc()), 1);
   assert.equal(open(answer()), 0);
   assert.equal(open(answer({ status: 'rejected' })), 0);
   assert.equal(open(answer({ leads: undefined })), 1, 'a note about something else nearby');
   assert.equal(open(answer({ leads: ['weak-hash'] })), 1);
-  assert.equal(open(answer(), { ...lead, line: 40 }), 1, 'another place in the same file');
+  for (const line of [1, 3, 40]) assert.equal(open(answer(), { ...lead, line }), 1, `line ${line}: another place in the same file`);
+  const both = [{ file: 'app.js', line: 1 }, { file: 'app.js', line: 2 }];
+  assert.equal(open(answer({ locations: both })), 0, 'one entry can list several places');
   assert.equal(open(doc(), { ...lead, severity: 'medium' }), 0);
   assert.equal(open(doc(), { ...lead, likely_not_production: true }), 0);
   assert.equal(open(answer({ locations: [{ file: 'app.js' }] })), 1, 'no line, so it does not say which place');
@@ -179,6 +181,8 @@ test('the verdict says how many serious leads were let go', (t) => {
 
   const reasons = (findings, l = lead) => decide(doc(findings), { leads: [l] }).reasons.join();
   assert.doesNotMatch(reasons([letGo, finding({ id: 'PS-2', severity: 'low', leads: [lead.rule] })]), /let go/, 'a finding also answers it');
+  assert.match(reasons([finding({ severity: 'low', leads: [lead.rule] })]), /1 critical or high lead\(s\) of the door scan rated medium or low/);
+  assert.doesNotMatch(reasons([finding({ leads: [lead.rule] }), finding({ id: 'PS-2', severity: 'low', leads: [lead.rule] })]), /rated/);
   assert.doesNotMatch(reasons([letGo], { ...lead, severity: 'medium' }), /let go/);
 });
 

@@ -102,9 +102,9 @@ function namesPath(text, path) {
   return new RegExp(`(?<![\\w./-])${exact}(?![\\w/-]|\\.\\w)`).test(text);
 }
 
-/** Does this entry of the report talk about this lead? */
+/** Does this entry of the report talk about this lead? Only the exact line counts, or one note could answer for its neighbours. */
 const answers = (f, lead) => (f.leads ?? []).includes(lead.rule) && (
-  (f.locations ?? []).some((l) => l.file === lead.file && (!lead.line || (l.line && Math.abs(l.line - lead.line) <= 3))) ||
+  (f.locations ?? []).some((l) => l.file === lead.file && (!lead.line || l.line === lead.line)) ||
   (!lead.line && namesPath(allText(f), lead.file))); // a file that only exists in git history cannot be a location
 
 /**
@@ -161,11 +161,12 @@ export function decide(doc, { leads = [], ours = true } = {}) {
   const without = doc.coverage.filter((c) => c.status === 'not_applicable').map((c) => CHECKPOINTS[c.checkpoint].name);
   if (without.length) reasons.push(`marked as not applicable: ${without.join(', ')}`);
 
-  const letGo = leads.filter(isSerious).filter((lead) => {
-    const entries = doc.findings.filter((f) => answers(f, lead));
-    return entries.length > 0 && entries.every((f) => f.status === 'rejected');
-  });
+  // The level of a lead is only a guess of a pattern, so a lower answer is allowed. It is not hidden.
+  const answered = leads.filter(isSerious).map((lead) => doc.findings.filter((f) => answers(f, lead))).filter((entries) => entries.length);
+  const letGo = answered.filter((entries) => entries.every((f) => f.status === 'rejected'));
+  const lowered = answered.filter((entries) => !letGo.includes(entries) && !entries.some((f) => f.status !== 'rejected' && ['critical', 'high'].includes(f.severity)));
   say(letGo.length, 'critical or high lead(s) of the door scan let go as harmless');
+  say(lowered.length, 'critical or high lead(s) of the door scan rated medium or low');
 
   const verdict = blocked ? 'BLOCKED' : open ? 'CONDITIONAL' : 'CLEARED';
   return { verdict, reasons };
