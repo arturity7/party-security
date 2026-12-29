@@ -22,6 +22,7 @@ try {
   stop('No review found. Run the bouncer first.');
 }
 if (!verdict.commit || verdict.commit !== snapshot(root).commit) stop('The code changed since the last review. Run the bouncer again.');
+if (verdict.dirty === null) stop('The last review could not tell if there were uncommitted changes. The project has git filters in its own .git/config.');
 if (verdict.dirty !== false) stop('The last review included uncommitted changes. Commit them and run the bouncer again.');
 if (verdict.verdict === 'BLOCKED') stop(`Verdict is BLOCKED (${verdict.reasons.join('; ')}). See .party-security/report.html`);
 if (verdict.verdict === 'CONDITIONAL' && strict) stop(`Verdict is CONDITIONAL (${verdict.reasons.join('; ')}).`);

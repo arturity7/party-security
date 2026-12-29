@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 
 const SKIP_DIRS = new Set([
   '.git', 'node_modules', 'vendor', 'venv', '.venv', '__pycache__', '.next', '.nuxt', '.svelte-kit',
@@ -12,16 +12,35 @@ const SKIP_DIRS = new Set([
 // project through -C.
 const TRUSTED_DIR = dirname(process.execPath);
 
+// A project that comes as an archive can bring its own .git folder, and settings
+// or hooks in there can start programs. These win over the project's settings.
+const SAFE_SETTINGS = [
+  'core.fsmonitor=false', 'core.hooksPath=/dev/null', 'log.showSignature=false', 'diff.autoRefreshIndex=false', 'core.quotepath=false',
+].flatMap((setting) => ['-c', setting]);
+const SAFE_ENV = {
+  GIT_OPTIONAL_LOCKS: '0', // do not write to the index
+  GIT_ALLOW_PROTOCOL: 'none', GIT_NO_LAZY_FETCH: '1', // do not contact a remote for missing objects
+};
+
 /** Run git without a shell. Returns null when git fails or this is not a repository. */
 export function git(root, args) {
   try {
-    // fsmonitor can be set in a repo's config to run a program, so turn it off.
-    return execFileSync('git', ['-C', root, '-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false', ...args], {
-      cwd: TRUSTED_DIR, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, timeout: 30_000,
+    return execFileSync('git', ['-C', resolve(root), ...SAFE_SETTINGS, ...args], {
+      cwd: TRUSTED_DIR, env: { ...process.env, ...SAFE_ENV }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, timeout: 30_000,
     });
   } catch {
     return null;
   }
+}
+
+/**
+ * Filters cannot be switched off without knowing their names, and git runs them
+ * whenever it compares file contents. Listing the settings runs nothing.
+ */
+function canCompareFiles(root) {
+  const settings = ['--local', '--worktree'].map((source) => git(root, ['config', source, '--includes', '--name-only', '--list', '-z']));
+  // --worktree fails when there are several worktrees without a config of their own.
+  return settings[0] !== null && !settings.join('\0').split('\0').some((key) => /^filter\./i.test(key));
 }
 
 const skipped = (path) => path.split('/').some((part) => SKIP_DIRS.has(part));
@@ -54,13 +73,15 @@ export function changedFiles(root, base) {
   if (!/^[\w][\w./@{}~^-]*$/.test(base)) throw new Error(`Not a valid git ref: ${base}`);
   const mergeBase = git(root, ['merge-base', base, 'HEAD'])?.trim();
   if (!mergeBase) throw new Error(`Cannot find a common commit with "${base}"`);
-  const diff = git(root, ['diff', '-z', '--name-only', '--relative', '--diff-filter=d', mergeBase]) ?? '';
+  if (!canCompareFiles(root)) throw new Error('This project has git filters in its own .git/config. They can run programs, so --diff is off. Review the full project instead.');
+  const diff = git(root, ['diff', '-z', '--name-only', '--relative', '--diff-filter=d', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', mergeBase]) ?? '';
   const untracked = git(root, ['ls-files', '-z', '-o', '--exclude-standard']) ?? '';
   return new Set((diff + untracked).split('\0').filter(Boolean));
 }
 
+/** dirty: true, false, or null when it is not known. */
 export function snapshot(root) {
   const commit = git(root, ['rev-parse', 'HEAD'])?.trim() || null;
-  const status = git(root, ['status', '--porcelain']);
+  const status = canCompareFiles(root) ? git(root, ['status', '--porcelain', '--ignore-submodules=dirty']) : null;
   return { commit, dirty: status === null ? null : status.trim() !== '' };
 }

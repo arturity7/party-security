@@ -7,6 +7,7 @@ const active = (doc) => doc.findings.filter((f) => f.status !== 'rejected').sort
 const rejected = (doc) => doc.findings.filter((f) => f.status === 'rejected');
 const confirmedCount = (doc, severity) => doc.findings.filter((f) => f.status === 'confirmed' && f.severity === severity).length;
 const label = (f) => (f.status === 'confirmed' ? f.severity : `${f.severity}, needs review`);
+const changes = (meta) => (meta.dirty ? ' plus uncommitted changes' : meta.dirty === null ? ' (uncommitted changes: unknown)' : '');
 const DISCLAIMER = 'A bouncer catches the common trouble, not every professional thief. This review reads code, can miss problems and can be wrong. It does not replace a penetration test.';
 
 // ---------- Markdown ----------
@@ -31,7 +32,7 @@ export function markdown(doc, meta) {
     md(doc.summary), '',
     `- Project: ${md(doc.project)}`,
     `- Scope: ${md(doc.scope)}`,
-    `- Commit: ${meta.commit ? `\`${meta.commit.slice(0, 12)}\`${meta.dirty ? ' plus uncommitted changes' : ''}` : 'not a git repository'}`,
+    `- Commit: ${meta.commit ? `\`${meta.commit.slice(0, 12)}\`${changes(meta)}` : 'not a git repository'}`,
     `- Date: ${meta.generated_at}`,
     ...(meta.reasons.length ? [`- Why: ${meta.reasons.join('; ')}`] : []), '',
     '## Checkpoints', '', '| Checkpoint | Looks at | Status | Notes |', '| --- | --- | --- | --- |',
@@ -192,7 +193,7 @@ ${f.evidence ? `<pre>${esc(f.evidence)}</pre>` : ''}
 <dl class="facts">
 ${fact('Project', esc(doc.project))}
 ${fact('Scope', esc(doc.scope))}
-${fact('Commit', meta.commit ? esc(meta.commit.slice(0, 12)) + (meta.dirty ? ' + uncommitted changes' : '') : 'No git repository')}
+${fact('Commit', meta.commit ? esc(meta.commit.slice(0, 12)) + changes(meta) : 'No git repository')}
 ${fact('Date', esc(meta.generated_at.slice(0, 16).replace('T', ' ')) + ' UTC')}
 ${meta.reasons.length ? fact('Why this verdict', esc(meta.reasons.join('; '))) : ''}
 </dl>
