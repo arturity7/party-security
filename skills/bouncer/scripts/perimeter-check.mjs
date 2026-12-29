@@ -5,10 +5,10 @@
 //
 //   node perimeter-check.mjs <domain> [--out .party-security/perimeter.json]
 
-import { lookup, resolveCaa, resolveTxt } from 'node:dns/promises';
+import { resolveCaa, resolveTxt } from 'node:dns/promises';
 import { connect } from 'node:tls';
 import { safeWrite } from './lib/output.mjs';
-import { evaluate, isPrivateAddress, normaliseDomain } from './lib/perimeter.mjs';
+import { evaluate, normaliseDomain, pinnedLookup, request } from './lib/perimeter.mjs';
 import { complain, say } from './lib/text.mjs';
 
 const TIMEOUT = 8_000;
@@ -23,23 +23,10 @@ async function records(query) {
   }
 }
 
-const REFUSED = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH']);
-
-async function request(url) {
-  try {
-    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT), headers: { 'user-agent': 'party-security-perimeter-check' } });
-    await res.body?.cancel();
-    return { status: res.status, headers: Object.fromEntries(res.headers), cookies: res.headers.getSetCookie() };
-  } catch (error) {
-    if (REFUSED.has(error.cause?.code)) return null;
-    throw new Error(error.cause?.code ?? error.message);
-  }
-}
-
-const certDays = (host) => new Promise((done, fail) => {
+const certDays = (host, lookup) => new Promise((done, fail) => {
   // Read-only look at the expiry date of any certificate, including an invalid one.
   // No data is sent over this connection.
-  const socket = connect({ host, port: 443, servername: host, rejectUnauthorized: false, timeout: TIMEOUT }, () => {
+  const socket = connect({ host, port: 443, lookup, servername: host, rejectUnauthorized: false, timeout: TIMEOUT }, () => {
     const { valid_to: end } = socket.getPeerCertificate();
     socket.destroy();
     done(end ? Math.floor((Date.parse(end) - Date.now()) / 86_400_000) : null);
@@ -71,17 +58,16 @@ async function findDmarc(domain) {
 }
 
 async function collect(domain) {
-  const addresses = await lookup(domain, { all: true });
-  if (addresses.some((a) => isPrivateAddress(a.address))) throw new Error(`${domain} points to a private address; not contacting it.`);
+  const lookup = await pinnedLookup(domain);
   const settle = (promise) => promise.catch((error) => ({ error: error.code ?? error.message }));
   const [txt, dmarc, caa, dnssec, https, http, days] = await Promise.all([
     settle(records(resolveTxt(domain)).then(flat)),
     settle(findDmarc(domain)),
     settle(records(resolveCaa(domain))),
     settle(isSigned(domain)),
-    settle(request(`https://${domain}/`)),
-    settle(request(`http://${domain}/`)),
-    settle(certDays(domain)),
+    settle(request(`https://${domain}/`, lookup, TIMEOUT)),
+    settle(request(`http://${domain}/`, lookup, TIMEOUT)),
+    settle(certDays(domain, lookup)),
   ]);
   return { txt, dmarc, caa, dnssec, https, http, certDays: days };
 }

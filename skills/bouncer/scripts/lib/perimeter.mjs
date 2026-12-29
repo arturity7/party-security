@@ -1,4 +1,7 @@
-import { isIP } from 'node:net';
+import { lookup } from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
+import { BlockList, isIP } from 'node:net';
 
 export function normaliseDomain(input) {
   const domain = String(input).trim().toLowerCase().replace(/\.$/, '');
@@ -8,15 +11,46 @@ export function normaliseDomain(input) {
   return domain;
 }
 
+// Everything that is not a normal public address. IPv4 rules also match the
+// ::ffff: form of the same address.
+const NOT_PUBLIC = new BlockList();
+for (const [net, bits] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+  ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3],
+]) NOT_PUBLIC.addSubnet(net, bits, 'ipv4');
+for (const [net, bits] of [
+  ['::', 96], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['2001::', 32], ['2002::', 16], // these can wrap a private IPv4 address
+  ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8],
+]) NOT_PUBLIC.addSubnet(net, bits, 'ipv6');
+
 export function isPrivateAddress(ip) {
-  if (isIP(ip) === 4) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
-  }
-  const v6 = ip.toLowerCase();
-  if (v6.startsWith('::ffff:')) return isPrivateAddress(v6.slice(7));
-  return v6 === '::' || v6 === '::1' || /^f[cd]|^fe[89ab]/.test(v6);
+  const address = String(ip).split('%')[0]; // fe80::1%eth0
+  const version = isIP(address);
+  return version === 0 || NOT_PUBLIC.check(address, `ipv${version}`);
 }
+
+/**
+ * Looks the name up once and returns a lookup function that always gives that
+ * answer. Asking again for each request would let the domain change its answer
+ * to an address in your own network after the check.
+ */
+export async function pinnedLookup(domain, resolve = lookup) {
+  const addresses = await resolve(domain, { all: true });
+  if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) throw new Error(`${domain} points to a private address; not contacting it.`);
+  return (name, options, done) => (options.all ? done(null, addresses) : done(null, addresses[0].address, addresses[0].family));
+}
+
+const REFUSED = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH']);
+
+/** Headers of one page. Does not follow redirects. Null when nobody answers. */
+export const request = (url, lookupFn, timeout) => new Promise((done, fail) => {
+  const { get } = url.startsWith('https:') ? https : http;
+  get(url, { lookup: lookupFn, agent: false, signal: AbortSignal.timeout(timeout), headers: { 'user-agent': 'party-security-perimeter-check' } }, (res) => {
+    const { 'set-cookie': cookies = [], ...headers } = res.headers;
+    done({ status: res.statusCode, headers, cookies });
+    res.destroy();
+  }).on('error', (error) => (REFUSED.has(error.code) ? done(null) : fail(error)));
+});
 
 /** Pure evaluation, so it can be tested without a network. */
 export function evaluate(facts) {

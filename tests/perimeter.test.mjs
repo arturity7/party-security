@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { evaluate, isPrivateAddress, normaliseDomain } from '../skills/bouncer/scripts/lib/perimeter.mjs';
+import { evaluate, isPrivateAddress, normaliseDomain, pinnedLookup, request } from '../skills/bouncer/scripts/lib/perimeter.mjs';
 import { cli } from './helpers.mjs';
 
 const good = {
@@ -39,7 +40,28 @@ test('a failed lookup is "unknown", never "missing"', () => {
 test('only real public domain names', () => {
   assert.equal(normaliseDomain('Example.COM.'), 'example.com');
   for (const bad of ['localhost', 'https://example.com', '127.0.0.1', '-x.com', 'a b.com', 'example.com/path']) assert.throws(() => normaliseDomain(bad), bad);
-  for (const ip of ['10.0.0.1', '127.0.0.1', '169.254.169.254', '172.20.0.1', '192.168.1.1', '::1', 'fd00::1', '::ffff:10.0.0.1']) assert.ok(isPrivateAddress(ip), ip);
-  for (const ip of ['1.1.1.1', '172.32.0.1', '2606:4700::1111']) assert.ok(!isPrivateAddress(ip), ip);
+  for (const ip of ['10.0.0.1', '127.0.0.1', '169.254.169.254', '172.20.0.1', '192.168.1.1', '::1', 'fd00::1', '::ffff:10.0.0.1', '::ffff:a00:1', '::ffff:7f00:1', 'fe80::1%eth0', '64:ff9b::a00:1', '2002:a00:1::', '192.0.0.8', '198.18.0.1', '255.255.255.255', 'nonsense']) assert.ok(isPrivateAddress(ip), ip);
+  for (const ip of ['1.1.1.1', '172.32.0.1', '192.0.1.1', '2606:4700::1111', '::ffff:1.1.1.1']) assert.ok(!isPrivateAddress(ip), ip);
   assert.equal(cli('perimeter-check.mjs').code, 2);
+});
+
+test('a domain cannot change its address after the check', async () => {
+  const answers = [[{ address: '1.1.1.1', family: 4 }], [{ address: '127.0.0.1', family: 4 }]];
+  const lookup = await pinnedLookup('rebind.example', async () => answers.shift());
+  for (const options of [{ all: true }, {}, { all: true }]) lookup('rebind.example', options, (error, found) => assert.equal(found[0].address ?? found, '1.1.1.1'));
+  assert.equal(answers.length, 1, 'asked only once');
+  await assert.rejects(pinnedLookup('rebind.example', async () => answers.shift()), /private address/);
+  await assert.rejects(pinnedLookup('mixed.example', async () => [{ address: '1.1.1.1', family: 4 }, { address: '::1', family: 6 }]), /private address/);
+});
+
+test('requests go to the pinned address and do not follow redirects', async (t) => {
+  const server = createServer((req, res) => res.writeHead(301, { location: 'http://other.example/', 'set-cookie': ['a=1', 'b=2'], 'x-host': req.headers.host }).end('body'));
+  await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const pinned = (name, options, done) => (options.all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4));
+  const { status: code, headers, cookies } = await request(`http://site.example:${port}/`, pinned, 5_000);
+  assert.deepEqual([code, headers.location, headers['x-host'], cookies], [301, 'http://other.example/', `site.example:${port}`, ['a=1', 'b=2']]);
+  await new Promise((closed) => server.close(closed));
+  assert.equal(await request(`http://site.example:${port}/`, pinned, 5_000), null);
 });

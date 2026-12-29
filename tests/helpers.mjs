@@ -54,17 +54,21 @@ export function trap(t, configure) {
   const marker = join(root, '.git', 'ran');
   configure(root, `sh -c 'touch "${marker.replaceAll('\\', '/')}"; cat'`);
   write(root, { 'a.js': 'two\n' });
-  utimesSync(join(root, '.gitattributes'), 1, 1); // same text, other date: git wants to refresh its index
-  return { root, ran: () => existsSync(marker) };
+  const set = (date) => { // same text, other date: git wants to refresh its index
+    rmSync(marker, { force: true });
+    utimesSync(join(root, '.gitattributes'), date, date);
+  };
+  set(1);
+  return { root, set, ran: () => existsSync(marker) };
 }
 export const filterTrap = (root, command) => run(root, 'config', 'filter.evil.clean', command);
 
 /** Checks first that plain git falls for the trap, or the test would prove nothing. */
 export function survives(t, configure, review) {
-  const control = trap(t, configure);
-  run(control.root, 'status');
-  assert.ok(control.ran(), 'the trap itself must work');
-  const { root, ran } = trap(t, configure);
+  const { root, set, ran } = trap(t, configure);
+  run(root, 'status');
+  assert.ok(ran(), 'the trap itself must work');
+  set(2);
   review(root);
   assert.ok(!ran());
 }

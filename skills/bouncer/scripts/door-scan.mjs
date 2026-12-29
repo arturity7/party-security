@@ -5,8 +5,9 @@
 //   node door-scan.mjs [root] [--diff <base>] [--prepare | --out <file>] [--fail-on critical|high|medium]
 //
 // --prepare writes <root>/.party-security/leads.json and puts a copy of the
-// checklists next to it. An old findings.json is removed. Agents may only read inside the project, so that is
-// where the checklists have to be. --out also only accepts a .party-security folder.
+// checklists next to it. Agents may only read inside the project, so that is
+// where the checklists have to be. It also removes an old findings.json.
+// --out only accepts a file inside a .party-security folder.
 //
 // Exit codes: 0 done, 1 --fail-on threshold reached, 2 usage or runtime error.
 
