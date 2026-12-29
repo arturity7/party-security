@@ -99,3 +99,13 @@ test('whole-project leads in demo folders are marked like the others', (t) => {
     );
   }
 });
+
+test('a missing lockfile only matters when something gets installed', (t) => {
+  const lockLeads = (manifest) => rules(scan(project(t, { 'package.json': manifest }))).length;
+  assert.equal(lockLeads('{"name":"a"}'), 0);
+  assert.equal(lockLeads('{"dependencies":{}}'), 0);
+  assert.equal(lockLeads('{"dependencies":{"a":"1"}}'), 1);
+  assert.equal(lockLeads('{"devDependencies":{"a":"1"}}'), 1);
+  assert.equal(lockLeads('{"workspaces":["packages/*"]}'), 1);
+  assert.equal(lockLeads('not json'), 1);
+});

@@ -75,6 +75,18 @@ const LOCKFILES_FOR = {
   Gemfile: ['Gemfile.lock'],
 };
 
+/** A package.json that installs nothing does not need a lockfile. */
+function installsNothing(path) {
+  if (basename(path) !== 'package.json') return false;
+  try {
+    const manifest = JSON.parse(readFileSync(path, 'utf8'));
+    return ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'workspaces']
+      .every((key) => Object.keys(manifest[key] ?? {}).length === 0);
+  } catch {
+    return false; // cannot tell, so keep the lead
+  }
+}
+
 // Not used for committed key files: a leaked key is leaked in any folder.
 const context = (file) => (NOT_PRODUCTION.test(file) ? { likely_not_production: true } : {});
 
@@ -172,7 +184,7 @@ export function scan(root, { diffBase = null } = {}) {
     const present = new Set(allFiles);
     for (const file of allFiles) {
       const locks = LOCKFILES_FOR[basename(file)];
-      if (!locks) continue;
+      if (!locks || installsNothing(join(root, file))) continue;
       let dir = dirname(file);
       let found = false;
       for (;;) { // workspaces keep the lockfile in a parent folder
