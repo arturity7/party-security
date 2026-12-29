@@ -1,0 +1,60 @@
+# findings.json
+
+`scripts/report.mjs` rejects the file if a field is missing, or if a cited file or line does not exist.
+
+```json
+{
+  "project": "leaky-lounge",
+  "scope": "full project",
+  "summary": "Two or three plain sentences: what this project is and what state its security is in.",
+  "coverage": [
+    { "checkpoint": "id-check", "status": "checked", "notes": "14 routes and 3 server actions" },
+    { "checkpoint": "pat-down", "status": "checked", "notes": "" },
+    { "checkpoint": "bag-check", "status": "checked", "notes": "" },
+    { "checkpoint": "perimeter", "status": "partial", "notes": "Host settings are not in the repository" },
+    { "checkpoint": "guest-list", "status": "partial", "notes": "Known vulnerabilities were not looked up (run with --online)" },
+    { "checkpoint": "floor-patrol", "status": "checked", "notes": "" }
+  ],
+  "findings": [
+    {
+      "id": "PS-1",
+      "title": "Any user can read any invoice",
+      "status": "confirmed",
+      "severity": "high",
+      "checkpoint": "id-check",
+      "owasp": "A01:2025 Broken Access Control",
+      "cwe": "CWE-639",
+      "locations": [{ "file": "src/routes/invoices.js", "line": 22 }],
+      "evidence": "const invoice = await db.invoice.findById(req.params.id)",
+      "problem": "The route loads an invoice by its ID and never checks who owns it.",
+      "attack": "A logged-in user changes the number in the address and sees another customer's invoice.",
+      "impact": "Names, addresses and amounts of every customer.",
+      "fix": {
+        "steps": [
+          "In `src/routes/invoices.js`, search by `id` and `ownerId: req.user.id` together.",
+          "Answer 404 when nothing is found, so the route does not reveal which IDs exist."
+        ],
+        "verify": "Log in as user A and request an invoice of user B. The answer must be 404."
+      },
+      "verification": "Read the router and its middleware. `requireLogin` runs, but nothing compares the owner."
+    }
+  ]
+}
+```
+
+- `coverage`: all six checkpoints, once each. Status: `checked`, `partial`, `skipped` or `not_applicable`. `notes` is required unless the status is `checked`.
+- `status`: `confirmed`, `needs_review` or `rejected`. A rejected finding only needs `id`, `title`, `status`, `checkpoint` and `verification`.
+- `severity`: `critical`, `high`, `medium` or `low`.
+- `line`: a whole number, or leave it out when the problem is the whole file. A file that no longer exists cannot be a location: for a secret in git history, point to `.gitignore` or another file that needs to change, and name the old path in `problem`.
+- `evidence`: optional. Mask secrets.
+- Backticks mark code in all text fields.
+
+## Verdict
+
+The script decides, not you:
+
+| Verdict | When |
+| --- | --- |
+| `BLOCKED` | A confirmed `critical` or `high` |
+| `CONDITIONAL` | A confirmed `medium`, a `needs_review` of medium or higher, or a checkpoint that is `partial` or `skipped` |
+| `CLEARED` | None of these |
