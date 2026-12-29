@@ -30,8 +30,9 @@ try {
   if (errors.length) throw new Error(`findings.json has ${errors.length} problem(s):\n${errors.map((e) => `  - ${e}`).join('\n')}`);
 
   const doc = redactAll(input);
-  const meta = { ...decide(doc), ...snapshot(root), generated_at: new Date().toISOString() };
+  // The first write makes the folder ignore itself, so do it before looking at git status.
   safeWrite(join(dir, 'findings.json'), `${JSON.stringify(doc, null, 2)}\n`);
+  const meta = { ...decide(doc), ...snapshot(root), generated_at: new Date().toISOString() };
   safeWrite(join(dir, 'report.html'), html(doc, meta));
   safeWrite(join(dir, 'report.md'), markdown(doc, meta));
   safeWrite(join(dir, 'FIX-PLAN.md'), fixPlan(doc, meta));
