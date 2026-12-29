@@ -39,7 +39,7 @@ On macOS and Linux, also run `chmod +x .git/hooks/pre-push`.
 
 `git push --no-verify` skips every hook. The gate is there to remind you, not to lock you out. A program that runs as you can still fool it.
 
-The gate knows your reviews by a fingerprint in `~/.party-security/reviews`. That file holds a hash and nothing about your code. A `.party-security/` folder that came with a project is never trusted.
+The scripts know your own scans and reviews by fingerprints in `~/.party-security`. Those files hold a hash and nothing about your code. A `.party-security/` folder that came with a project is never trusted.
 
 ## When a finding needs a human look
 

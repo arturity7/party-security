@@ -45,7 +45,7 @@ Run this exactly as written, from the project directory, without `cd` or a pipe.
 node "${CLAUDE_SKILL_DIR}/scripts/door-scan.mjs" . --prepare
 ```
 
-It writes `.party-security/leads.json` and copies the checklists to `.party-security/playbook/`, because agents can only read inside the project. These are leads, not findings. Many are harmless. If Node.js is not available, say so, search with Grep instead, mark Bag Check as `partial`, and copy the checklists from `${CLAUDE_SKILL_DIR}/references/` to `.party-security/playbook/` with Write.
+It writes `.party-security/leads.json` and copies the checklists to `.party-security/playbook/`, because agents can only read inside the project. Never edit `leads.json`: the report script notices. These are leads, not findings. Many are harmless. If Node.js is not available, say so, search with Grep instead, mark Bag Check as `partial`, and copy the checklists from `${CLAUDE_SKILL_DIR}/references/` to `.party-security/playbook/` with Write.
 
 Only with `--online`: use a scanner that is already installed. Prefer `osv-scanner scan source -r .`. Otherwise, for npm projects, use `npm audit --package-lock-only --json`. Do not install a scanner. If none fits, note it in the Guest List coverage.
 

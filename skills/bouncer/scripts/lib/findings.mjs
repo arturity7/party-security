@@ -132,8 +132,12 @@ export function unansweredLeads(doc, { leads, capped = [], not_scanned: notScann
   return [...open, ...tooMany, ...notHere, ...unseen];
 }
 
-/** Takes the result of the door scan too, to say how many serious leads were let go. */
-export function decide(doc, { leads = [] } = {}) {
+/**
+ * Takes the result of the door scan too, to say how many serious leads were let go.
+ * "ours" is false when this computer did not make that scan: then nobody knows
+ * what was looked at, and the project cannot be cleared.
+ */
+export function decide(doc, { leads = [], ours = true } = {}) {
   const reasons = [];
   const by = (status, severities) => doc.findings.filter((f) => f.status === status && severities.includes(f.severity)).length;
   const say = (n, text) => { if (n) reasons.push(`${n} ${text}`); return n > 0; };
@@ -143,6 +147,7 @@ export function decide(doc, { leads = [] } = {}) {
     say(by('confirmed', ['medium']), 'confirmed medium'),
     say(by('needs_review', ['critical', 'high', 'medium']), 'waiting for a human look'),
     say(doc.coverage.filter((c) => ['partial', 'skipped'].includes(c.status)).length, 'checkpoint(s) not fully checked'),
+    !ours && reasons.push('the door scan was edited or did not run on this computer') > 0,
   ].some(Boolean);
 
   const without = doc.coverage.filter((c) => c.status === 'not_applicable').map((c) => CHECKPOINTS[c.checkpoint].name);

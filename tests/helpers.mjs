@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ignoreReports } from '../skills/bouncer/scripts/lib/output.mjs';
+import { rememberScan } from '../skills/bouncer/scripts/lib/record.mjs';
 import { snapshot } from '../skills/bouncer/scripts/lib/repo.mjs';
 
 // Tests must not leave notes in your real home folder.
@@ -81,12 +82,14 @@ export function survives(t, configure, review) {
   assert.ok(!ran());
 }
 
-/** What a review leaves in .party-security before report.mjs runs. */
-export function save(root, d, scan = {}) {
+/** What a review leaves behind before report.mjs runs. "planted": the files came with the project. */
+export function save(root, d, scan = {}, { planted = false } = {}) {
   ignoreReports(root);
+  const leads = JSON.stringify({ run_id: 'this-run', ...snapshot(root), scope: 'full project', leads: [], ...scan });
+  if (!planted) rememberScan(root, leads);
   write(root, {
     '.party-security/findings.json': JSON.stringify(d),
-    '.party-security/leads.json': JSON.stringify({ run_id: 'this-run', ...snapshot(root), scope: 'full project', leads: [], ...scan }),
+    '.party-security/leads.json': leads,
   });
 }
 

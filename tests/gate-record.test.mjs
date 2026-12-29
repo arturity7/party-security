@@ -20,6 +20,27 @@ test('gate: only a review made here opens it', (t) => {
   assert.match(cli('gate.mjs', copy).out, /not made on this computer/);
 });
 
+test('report: a scan that came with the project, or was edited, clears nothing', (t) => {
+  const root = project(t, { 'app.js': 'one\ntwo\n' }, { git: true });
+  const stopped = (why) => {
+    const { code, out } = cli('report.mjs', root);
+    assert.equal(code, 0, out);
+    assert.match(out, /CONDITIONAL[\s\S]*door scan was edited or did not run on this computer[\s\S]*gate will not accept/, why);
+    assert.match(cli('gate.mjs', root).out, /not made on this computer/, why);
+  };
+  save(root, doc(), {}, { planted: true });
+  stopped('planted');
+
+  assert.equal(cli('door-scan.mjs', root, '--prepare').code, 0);
+  const path = join(root, '.party-security', 'leads.json');
+  const leads = readFileSync(path, 'utf8');
+  write(root, { '.party-security/findings.json': JSON.stringify(doc([], { run_id: JSON.parse(leads).run_id })) });
+  assert.match(cli('report.mjs', root).out, /CLEARED/);
+  assert.equal(cli('gate.mjs', root).code, 0);
+  write(root, { '.party-security/leads.json': leads.replace('"leads": []', '"leads":  []') });
+  stopped('edited');
+});
+
 test('report: works when the home folder cannot be written', (t) => {
   const root = project(t, { 'app.js': 'one\ntwo\n', file: 'x' });
   save(root, doc());
@@ -28,7 +49,7 @@ test('report: works when the home folder cannot be written', (t) => {
   t.after(() => { process.env.PARTY_SECURITY_HOME = home; });
   const { code, out } = cli('report.mjs', root);
   assert.equal(code, 0);
-  assert.match(out, /gate will not accept/);
+  assert.match(out, /CLEARED[\s\S]*could not write to ~\/\.party-security, so the gate will not accept/);
 });
 
 test('gate: a possible serious problem needs a human look first', (t) => {

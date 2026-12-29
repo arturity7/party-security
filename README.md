@@ -125,7 +125,7 @@ We ran the full review twice on the demo app (15 small files) with Claude Opus 5
 - The checkpoint agents have three tools: read, search and list files. They cannot edit, run commands or go online.
 - The main session runs the bundled scripts and writes only to the `.party-security/` folder of the project. That part is an instruction to Claude, not a technical lock, so keep your normal permission settings on.
 - It does not install, build or run your project.
-- One small file goes to `~/.party-security/`: a hash that lets the optional [gate](docs/gate.md) recognise your own reviews. It holds nothing about your code.
+- Two small files per project go to `~/.party-security/`. They hold hashes that let the report and the optional [gate](docs/gate.md) recognise your own scans and reviews, and nothing about your code.
 - The scripts have no dependencies and send no data. `--online` and `--domain` are the exceptions, and you have to ask for them.
 - Claude reads your code the same way it does in any Claude Code session.
 

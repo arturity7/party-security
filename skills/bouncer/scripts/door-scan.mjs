@@ -6,7 +6,8 @@
 //
 // --prepare writes <root>/.party-security/leads.json and puts a copy of the
 // checklists next to it. Agents may only read inside the project, so that is
-// where the checklists have to be. It also removes an old findings.json.
+// where the checklists have to be. It also removes an old findings.json, and
+// keeps a hash of leads.json in ~/.party-security/scans for report.mjs.
 // --out only accepts a file inside a .party-security folder.
 //
 // Exit codes: 0 done, 1 --fail-on threshold reached, 2 usage or runtime error.
@@ -16,6 +17,7 @@ import { readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPORT_DIR, ignoreReports, safeWrite } from './lib/output.mjs';
+import { rememberScan } from './lib/record.mjs';
 import { snapshot } from './lib/repo.mjs';
 import { RANK, scan } from './lib/scan.mjs';
 import { complain, say } from './lib/text.mjs';
@@ -42,11 +44,11 @@ function main(argv) {
   if (opts.prepare) ignoreReports(root); // first, or the folder itself counts as an uncommitted change
   const result = { run_id: randomUUID(), ...(opts.prepare ? snapshot(root) : {}), ...scan(root, { diffBase: opts.diff }) };
   if (opts.prepare) opts.out = join(root, REPORT_DIR, 'leads.json');
-  if (opts.out) {
-    safeWrite(opts.out, `${JSON.stringify(result, null, 2)}\n`);
-  }
+  const text = `${JSON.stringify(result, null, 2)}\n`;
+  if (opts.out) safeWrite(opts.out, text);
 
   if (opts.prepare) {
+    try { rememberScan(root, text); } catch { /* a sandbox may not allow it; report.mjs says what that means */ }
     // From an older review, or shipped by the project. The new review writes its own.
     rmSync(join(root, REPORT_DIR, 'findings.json'), { force: true });
     const references = fileURLToPath(new URL('../references/', import.meta.url));
