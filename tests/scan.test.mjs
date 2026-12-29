@@ -55,6 +55,18 @@ test('works without git and skips node_modules', (t) => {
   assert.deepEqual(scan(root).leads.map((l) => l.file), ['a.js']);
 });
 
+test('an example that something starts is part of the app', (t) => {
+  const bad = Object.fromEntries(['install.js', 'deeper.js', 'image.py', 'ci.js', 'shell.js', 'bin.js', 'win.js', 'readme.js', 'unused.js'].map((n) => [`examples/${n}`, 'eval(x)']));
+  const { leads } = scan(project(t, {
+    ...bad, 'examples/install.js': "import './deeper.js';\neval(x)", 'tests/run.js': 'eval(x)', 'tests/hook.js': 'eval(x)', 'packages/a/x.js': 'x',
+    'package.json': JSON.stringify({ bin: { x: './examples/bin.js' }, scripts: { postinstall: 'node examples/install.js', prepare: 'node ./tests/hook', build: 'node examples\\win.js', test: 'node tests/run.js && node examples/unused.js' } }),
+    Dockerfile: 'USER app\nCMD ["python", "examples/image.py"]', '.github/workflows/ci.yml': 'run: node examples/ci.js && node tests/run.js',
+    'packages/a/go.sh': 'node ../../examples/shell.js', 'README.md': 'node examples/readme.js',
+  }));
+  const app = leads.filter((l) => l.rule === 'dynamic-code' && !l.likely_not_production).map((l) => l.file);
+  assert.deepEqual(app, ['examples/bin.js', 'examples/ci.js', 'examples/deeper.js', 'examples/image.py', 'examples/install.js', 'examples/shell.js', 'examples/win.js', 'tests/hook.js']);
+});
+
 test('says which folders were left out', (t) => {
   const places = (result) => result.not_scanned.map((n) => [n.file, Boolean(n.likely_not_production)]).sort();
   const files = {

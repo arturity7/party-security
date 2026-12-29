@@ -104,12 +104,41 @@ function snippet(content, { re, endsInSecret }) {
 
 const IMPORT = /(?:\bfrom|\bimport|\brequire\(|\bimport\()\s{0,5}["'`](\.{1,2}\/[^"'`\n]{1,300})["'`]/g;
 
-/** Files in test, docs and example folders that real code imports, also through each other. */
-function usedByApp(imports, allFiles) {
+// Files that start other files: install scripts, containers, CI and shell scripts.
+const STARTS_FILES = /(?:^|\/)(?:package\.json|(?:[\w.-]+\.)?Dockerfile[^/]*|Makefile|Procfile|(?:docker-)?compose[\w.-]*\.ya?ml|\.gitlab-ci\.yml)$|(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$|\.(?:sh|ps1|bat|cmd)$/i;
+const TEST_NAME = /test|spec|lint|e2e|coverage/i;
+const TEST_FILE = /^(?:tests?|specs?|fixtures?|mocks?)\/|(?:^|\/)__(?:tests|mocks|fixtures)__\/|\.(?:test|spec)\.\w+$/i;
+
+/** Paths that this file starts or ships. Running tests in CI is normal, so that does not count. */
+function startedPaths(root, file) {
+  let text;
+  try {
+    if (statSync(join(root, file)).size > MAX_BYTES) return [];
+    text = readFileSync(join(root, file), 'utf8');
+    if (basename(file) === 'package.json') {
+      const { scripts, main, module, bin } = JSON.parse(text);
+      text = JSON.stringify([Object.entries(scripts ?? {}).filter(([name]) => !TEST_NAME.test(name)).map(([, command]) => command), main, module, bin]);
+    }
+  } catch {
+    return [];
+  }
+  const own = basename(file) === 'package.json';
+  return (text.match(/[\w@.\\/-]{3,300}/g) ?? [])
+    .map((word) => word.replace(/\\+/g, '/'))
+    .filter((path) => /[./]/.test(path))
+    .flatMap((path) => [posix.join(posix.dirname(file), path), posix.normalize(path)])
+    .filter((path) => NOT_PRODUCTION.test(path) && !/\.md$/i.test(path) && (own || !TEST_FILE.test(path)));
+}
+
+/** Files in test, docs and example folders that real code imports or starts, also through each other. */
+function usedByApp(root, imports, allFiles) {
   const present = new Set(allFiles);
   const endings = ['', '.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte', '/index.js', '/index.ts', '/index.jsx', '/index.tsx', '/index.mjs'];
   const find = (path) => endings.map((e) => path + e).find((f) => present.has(f)) ?? endings.map((e) => path.replace(/\.[cm]?jsx?$/, '') + e).find((f) => present.has(f)); // "./a.js" can be a.ts
   const queue = [...imports.keys()].filter((file) => !NOT_PRODUCTION.test(file));
+  for (const file of allFiles.filter((f) => STARTS_FILES.test(f) && !NOT_PRODUCTION.test(f))) {
+    queue.push(...startedPaths(root, file).map(find).filter(Boolean));
+  }
   const seen = new Set(queue);
   for (const file of queue) { // grows while we go through it
     for (const path of imports.get(file) ?? []) {
@@ -263,8 +292,8 @@ export function scan(root, { diffBase = null } = {}) {
     }
   }
 
-  // Code in examples/ is not a demo when the app imports it.
-  const used = usedByApp(imports, allFiles);
+  // Code in examples/ is not a demo when the app imports or starts it.
+  const used = usedByApp(root, imports, allFiles);
   const usedFolder = (folder) => folder.endsWith('/') && [...used].some((f) => imports.get(f)?.some((path) => path.startsWith(folder)));
   for (const entry of [...[...byRule.values()].flat(), ...notScanned]) if (used.has(entry.file) || usedFolder(entry.file)) delete entry.likely_not_production;
 
