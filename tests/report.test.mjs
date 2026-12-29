@@ -119,6 +119,18 @@ test('skipping a checkpoint does not answer its serious leads', (t) => {
   assert.deepEqual(unansweredLeads(covered('bag-check', 'skipped'), { leads: [{ ...lead, severity: 'medium' }] }), []);
 });
 
+test('the report can be written again after a human look at a leaked key', (t) => {
+  const lead = { rule: 'secret:aws-access-key', checkpoint: 'bag-check', severity: 'critical', file: 'app.js', line: 1 };
+  const root = project(t, app);
+  save(root, doc([finding({ status: 'rejected', leads: [lead.rule, `password=${fake.stripe}`] })]), { leads: [lead] });
+  for (const time of ['first', 'second']) {
+    const { code, out } = cli('report.mjs', root);
+    assert.equal(code, 0, `${time}: ${out}`);
+    assert.match(out, /1 critical or high lead\(s\)/);
+  }
+  assert.ok(!read(root, 'findings.json').includes(fake.stripe), 'only names of real rules stay');
+});
+
 test('the verdict says how many serious leads were let go', (t) => {
   const lead = { rule: 'dynamic-code', checkpoint: 'pat-down', severity: 'high', file: 'app.js', line: 1 };
   const letGo = finding({ status: 'rejected', leads: [lead.rule] });

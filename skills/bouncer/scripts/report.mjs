@@ -52,6 +52,9 @@ try {
   if (errors.length) throw new Error(`findings.json has ${errors.length} problem(s):\n${errors.map((e) => `  - ${printable(e)}`).join('\n')}`);
 
   const doc = redactAll(input);
+  // "secret:jwt" is the name of a rule and looks like a secret. The next run needs these names.
+  const rules = new Set(scan.leads.map((l) => l.rule));
+  doc.findings.forEach((f, i) => { if (f.leads) f.leads = input.findings[i].leads.map((name) => (rules.has(name) ? name : redact(name))); });
   const ours = knowsScan(root, scanText);
   // The first write makes the folder ignore itself, so do it before looking at git status.
   safeWrite(join(dir, 'findings.json'), `${JSON.stringify(doc, null, 2)}\n`);
