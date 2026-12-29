@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { scan } from '../skills/bouncer/scripts/lib/scan.mjs';
 import { mask, redact } from '../skills/bouncer/scripts/lib/secrets.mjs';
-import { fake, project } from './helpers.mjs';
+import { cli, fake, project } from './helpers.mjs';
 
 const rules = (result, file) => result.leads.filter((l) => !file || l.file === file).map((l) => l.rule);
 
 test('finds secrets and never shows their value', (t) => {
-  const root = project(t, { 'a.js': `const a = "${fake.aws}";\nconst s = "${fake.stripe}";\nconst db = "postgres://bob:hunter22@db.host/x";\n` });
+  const root = project(t, { 'a.js': `const a = "${fake.aws}";\nconst s = "${fake.stripe}";\nconst db = "${fake.url('db.host')}";\n` });
   const result = scan(root);
   assert.deepEqual(rules(result, 'a.js').sort(), ['secret:aws-access-key', 'secret:stripe-live-key', 'secret:url-credentials']);
   const text = JSON.stringify(result);
@@ -57,7 +57,7 @@ test('works without git and skips node_modules', (t) => {
 test('says when a rule was capped or a file was too big', (t) => {
   const root = project(t, { 'a.js': 'eval(x)\n'.repeat(40), 'big.js': ' '.repeat(1_600_000) });
   const result = scan(root);
-  assert.deepEqual(result.capped, [{ rule: 'dynamic-code', shown: 25, total: 40 }]);
+  assert.deepEqual(result.capped, [{ rule: 'dynamic-code', checkpoint: 'pat-down', shown: 25, total: 40, serious_not_shown: 15 }]);
   assert.equal(result.not_scanned[0].file, 'big.js');
 });
 
@@ -108,4 +108,29 @@ test('a missing lockfile only matters when something gets installed', (t) => {
   assert.equal(lockLeads('{"devDependencies":{"a":"1"}}'), 1);
   assert.equal(lockLeads('{"workspaces":["packages/*"]}'), 1);
   assert.equal(lockLeads('not json'), 1);
+});
+
+test('a folder called docs or tests deep in the app is still the app', (t) => {
+  const code = 'eval(x)';
+  const root = project(t, Object.fromEntries(['app/docs/page.js', 'src/api/examples/route.js', 'docs/a.js', 'tests/a.js', 'src/__tests__/a.js', 'src/a.test.js', 'README.md'].map((f) => [f, code])));
+  const marked = scan(root).leads.filter((l) => l.likely_not_production).map((l) => l.file);
+  assert.deepEqual(scan(root).leads.filter((l) => !l.likely_not_production).map((l) => l.file), ['app/docs/page.js', 'src/api/examples/route.js']);
+  assert.ok(marked.includes('docs/a.js') && marked.includes('src/a.test.js'));
+});
+
+test('a leaked key counts in any folder', (t) => {
+  const root = project(t, { 'docs/deploy.md': `key ${fake.stripe}`, 'tests/db.js': `const u = "${fake.url('localhost:5432')}"; const v = "${fake.url('localhost.example.org')}"` });
+  const { leads } = scan(root);
+  assert.ok(leads.every((l) => !l.likely_not_production));
+  assert.deepEqual(leads.map((l) => [l.file, l.severity]), [['docs/deploy.md', 'high'], ['tests/db.js', 'high'], ['tests/db.js', 'medium']]);
+  assert.equal(cli('door-scan.mjs', root, '--fail-on', 'high').code, 1);
+});
+
+test('many harmless leads do not push out a serious one', (t) => {
+  const root = project(t, { 'a/tests/x.js': `x("${fake.jwt('user')}")\n`.repeat(30), 'src/k.js': `x("${fake.jwt('service_role')}")` });
+  const { leads, capped } = scan(root);
+  assert.equal(leads[0].file, 'src/k.js');
+  assert.equal(capped[0].serious_not_shown, 0);
+  const marked = scan(project(t, { 'docs/a.js': 'eval(x)\n'.repeat(30), 'z.js': 'eval(x)' })).leads;
+  assert.ok(marked.some((l) => l.file === 'z.js'));
 });

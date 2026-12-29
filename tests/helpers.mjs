@@ -33,6 +33,7 @@ export const cli = (script, ...args) => {
 export const fake = {
   aws: 'AKIA' + 'Q7'.repeat(8),
   stripe: ['sk', 'live', 'a1B2c3D4'.repeat(3)].join('_'),
+  url: (host) => `postgres://bob:${'hunter' + 22}@${host}/x`,
   jwt: (role) => [{ alg: 'HS256', typ: 'JWT' }, { role, iss: 'supabase' }].map((p) => Buffer.from(JSON.stringify(p)).toString('base64url')).join('.') + '.' + 'c2lnbmF0dXJl',
 };
 

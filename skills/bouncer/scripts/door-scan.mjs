@@ -50,7 +50,7 @@ function main(argv) {
     say(`  ${lead.severity.padEnd(8)} ${lead.rule.padEnd(26)} ${lead.file}${lead.line ? `:${lead.line}` : ''}${lead.likely_not_production ? ' (test/docs)' : ''}`);
   }
   if (result.leads.length > 60) say(`  … ${result.leads.length - 60} more in the JSON output (--out)`);
-  for (const c of result.capped) say(`  note: ${c.rule} matched ${c.total} times, first ${c.shown} listed`);
+  for (const c of result.capped) say(`  note: ${c.rule} matched ${c.total} times, the ${c.shown} most serious are listed`);
   if (result.not_scanned.length) say(`  note: ${result.not_scanned.length} file(s) not scanned (too large or unreadable)`);
   say('Leads are places to look, not confirmed problems.');
 

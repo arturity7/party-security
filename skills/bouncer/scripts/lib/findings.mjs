@@ -3,6 +3,7 @@
 
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
+import { isSerious } from './scan.mjs';
 
 export const CHECKPOINTS = {
   'id-check': { name: 'ID Check', about: 'Login, sessions, admin access, who can see what' },
@@ -85,19 +86,32 @@ export function validate(doc, root) {
   return errors;
 }
 
+const allText = (value) => (value && typeof value === 'object' ? Object.values(value).map(allText).join('\n') : String(value ?? ''));
+
+/** True when the text names this exact path, and not config/.env.local for config/.env. */
+function namesPath(text, path) {
+  const exact = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\w./-])${exact}(?![\\w/-]|\\.\\w)`).test(text);
+}
+
 /**
  * Every serious lead needs an answer: a finding, or a rejected entry that says
  * why it is harmless. Otherwise the model could forget one without anyone noticing.
+ * Takes the whole result of the door scan.
  */
-export function unansweredLeads(doc, leads) {
-  const skipped = new Set(doc.coverage.filter((c) => c.status === 'skipped').map((c) => c.checkpoint));
+export function unansweredLeads(doc, { leads, capped = [] }) {
+  const status = Object.fromEntries(doc.coverage.map((c) => [c.checkpoint, c.status]));
   const answers = (f, lead) =>
-    (f.locations ?? []).some((l) => l.file === lead.file && (!lead.line || !l.line || Math.abs(l.line - lead.line) <= 3)) ||
-    (!lead.line && JSON.stringify(f).includes(lead.file));
-  return leads
-    .filter((l) => ['critical', 'high'].includes(l.severity) && !l.likely_not_production && !skipped.has(l.checkpoint))
+    (f.locations ?? []).some((l) => l.file === lead.file && (!lead.line || (l.line && Math.abs(l.line - lead.line) <= 3))) ||
+    (!lead.line && namesPath(allText(f), lead.file)); // a file that only exists in git history cannot be a location
+  const open = leads
+    .filter((l) => isSerious(l) && status[l.checkpoint] !== 'skipped')
     .filter((l) => !doc.findings.some((f) => answers(f, l)))
-    .map((l) => `lead "${l.rule}" at ${l.file}${l.line ? `:${l.line}` : ''} has no answer. Add this place to a finding, or add a rejected finding with this location that says why it is harmless.`);
+    .map((l) => `lead "${l.rule}" at ${l.file}${l.line ? `:${l.line}` : ''} has no answer. Add this file${l.line ? ' and line' : ''} to a finding, or add a rejected finding with this location that says why it is harmless.`);
+  const tooMany = capped
+    .filter((c) => c.serious_not_shown > 0 && !['partial', 'skipped'].includes(status[c.checkpoint]))
+    .map((c) => `the door scan found "${c.rule}" ${c.total} times and lists only ${c.shown}. Set the coverage of "${c.checkpoint}" to "partial" and say so in "notes".`);
+  return [...open, ...tooMany];
 }
 
 export function decide(doc) {

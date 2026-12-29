@@ -87,14 +87,24 @@ test('does not write through a planted symlink', (t) => {
 
 test('a serious lead cannot be forgotten', (t) => {
   const lead = { rule: 'supabase-no-rls', checkpoint: 'id-check', severity: 'high', file: 'app.js', line: 2 };
-  const open = (d, l = lead) => unansweredLeads(d, [l]).length;
+  const open = (d, l = lead) => unansweredLeads(d, { leads: [l] }).length;
   assert.equal(open(doc()), 1);
   assert.equal(open(doc([finding()])), 0);
   assert.equal(open(doc([finding({ status: 'rejected' })])), 0);
   assert.equal(open(doc([finding()]), { ...lead, line: 40 }), 1, 'another place in the same file');
   assert.equal(open(doc(), { ...lead, severity: 'medium' }), 0);
   assert.equal(open(doc(), { ...lead, likely_not_production: true }), 0);
-  assert.equal(open(doc([finding({ problem: 'old/.env is in history' })]), { ...lead, file: 'old/.env', line: null }), 0);
+  assert.equal(open(doc([finding({ locations: [{ file: 'app.js' }] })])), 1, 'no line, so it does not say which place');
+  const gone = { ...lead, file: 'old/.env', line: null };
+  assert.equal(open(doc([finding({ problem: 'old/.env is in history' })]), gone), 0);
+  assert.equal(open(doc([finding({ problem: 'Remove `old/.env`.' })]), gone), 0);
+  for (const other of ['old/.env.local', 'very/old/.env', 'old/.env-backup']) assert.equal(open(doc([finding({ problem: `${other} is in history` })]), gone), 1, other);
+
+  const capped = [{ rule: 'x', checkpoint: 'pat-down', shown: 25, total: 90, serious_not_shown: 65 }];
+  const partial = doc();
+  partial.coverage[1] = { checkpoint: 'pat-down', status: 'partial', notes: 'Too many to look at.' };
+  assert.match(unansweredLeads(doc(), { leads: [], capped }).join(), /90 times.*"partial"/);
+  assert.deepEqual(unansweredLeads(partial, { leads: [], capped }), []);
 
   const root = project(t, app);
   save(root, doc());

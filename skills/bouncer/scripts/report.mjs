@@ -29,7 +29,7 @@ try {
   const input = JSON.parse(readFileSync(join(dir, 'findings.json'), 'utf8'));
   const errors = validate(input, root);
   const leads = join(dir, 'leads.json');
-  if (!errors.length && existsSync(leads)) errors.push(...unansweredLeads(input, JSON.parse(readFileSync(leads, 'utf8')).leads));
+  if (!errors.length && existsSync(leads)) errors.push(...unansweredLeads(input, JSON.parse(readFileSync(leads, 'utf8'))));
   if (errors.length) throw new Error(`findings.json has ${errors.length} problem(s):\n${errors.map((e) => `  - ${printable(e)}`).join('\n')}`);
 
   const doc = redactAll(input);

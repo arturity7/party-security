@@ -46,7 +46,8 @@
 - `checked` means that everything visible in the project was reviewed. Put what the project cannot show, such as host settings, in `notes`.
 - `guest-list` is `partial` when the project has dependencies and no scanner looked them up. That is the normal result without `--online`.
 - `status`: `confirmed`, `needs_review` or `rejected`. A rejected finding only needs `id`, `title`, `status`, `checkpoint` and `verification`, plus `locations` when it answers a lead.
-- Every `critical` or `high` lead in `leads.json` needs an answer, within three lines of the place it names: a finding, or a rejected finding that says why it is harmless. Leads marked `likely_not_production` are exempt.
+- Every `critical` or `high` lead in `leads.json` needs an answer, within three lines of the place it names: a finding, or a rejected finding that says why it is harmless. A location without a line does not answer a lead that has one. Leads marked `likely_not_production` are exempt.
+- When `capped` in `leads.json` has a rule with `serious_not_shown` above 0, its checkpoint is `partial`: nobody saw the full list.
 - `severity`: `critical`, `high`, `medium` or `low`.
 - `line`: a whole number, or leave it out when the problem is the whole file. A file that no longer exists cannot be a location: for a secret in git history, point to `.gitignore` or another file that needs to change, and name the old path in `problem`.
 - `evidence`: optional. Mask secrets.

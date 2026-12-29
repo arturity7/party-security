@@ -8,6 +8,7 @@ import { ASSIGNMENT_RE, SECRET_PATTERNS, isPlaceholder, jwtRole, mask, redact } 
 const MAX_BYTES = 1_500_000;
 const MAX_LINE = 1_000; // code rules skip minified lines; secret rules do not
 const MAX_PER_RULE = 25;
+const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?![\w.-])/i; // a development database, not a leak
 export const RANK = { critical: 3, high: 2, medium: 1, low: 0 };
 
 const JS = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/i;
@@ -15,7 +16,8 @@ const PY = /\.py$/i;
 const CODE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|php|go|java|kt|cs|rs|ex|exs)$/i;
 const BINARY = /\.(?:png|jpe?g|gif|webp|avif|ico|icns|pdf|zip|gz|tgz|br|7z|rar|jar|woff2?|ttf|otf|eot|mp[34]|mov|webm|wav|wasm|exe|dll|so|dylib|bin|class|pyc|lockb)$/i;
 const LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|uv\.lock|Pipfile\.lock|Cargo\.lock|composer\.lock|Gemfile\.lock|go\.sum)$/;
-const NOT_PRODUCTION = /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|examples?|mocks?|__mocks__|docs?)\/|\.(?:test|spec)\.\w+$|\.md$/i;
+// Plain names such as "docs" only count at the top: app/docs/page.tsx is a real page.
+const NOT_PRODUCTION = /^(?:tests?|specs?|fixtures?|examples?|mocks?|docs?)\/|(?:^|\/)__(?:tests|mocks|fixtures)__\/|\.(?:test|spec)\.\w+$|\.md$/i;
 
 // { id, checkpoint, severity, files, re, hint }
 const RULES = [
@@ -87,20 +89,22 @@ function installsNothing(path) {
   }
 }
 
-// Not used for committed key files: a leaked key is leaked in any folder.
+// Not used for secrets and committed key files: a leaked key is leaked in any folder.
 const context = (file) => (NOT_PRODUCTION.test(file) ? { likely_not_production: true } : {});
+
+/** Leads that need an answer in the report. */
+export const isSerious = (lead) => RANK[lead.severity] >= RANK.high && !lead.likely_not_production;
 
 export function scan(root, { diffBase = null } = {}) {
   const { files: allFiles, tracked } = listFiles(root);
   const only = diffBase ? changedFiles(root, diffBase) : null;
   const files = only ? allFiles.filter((f) => only.has(f)) : allFiles;
 
-  const leads = [];
-  const counts = {};
+  const byRule = new Map();
   const notScanned = [];
   const add = (lead) => {
-    counts[lead.rule] = (counts[lead.rule] ?? 0) + 1;
-    if (counts[lead.rule] <= MAX_PER_RULE) leads.push(lead);
+    if (!byRule.has(lead.rule)) byRule.set(lead.rule, []);
+    byRule.get(lead.rule).push(lead);
   };
 
   // A demo may reuse a table name of the real app, so the two are kept apart.
@@ -130,16 +134,18 @@ export function scan(root, { diffBase = null } = {}) {
 
     const lock = LOCKFILE.test(file);
     text.split(/\r?\n/).forEach((content, index) => {
-      const at = { file, line: index + 1, ...context(file) };
+      const at = { file, line: index + 1 };
       if (lock) return;
 
       let namedSecret = false;
       for (const { id, label, re } of SECRET_PATTERNS) {
-        for (const [match] of content.matchAll(re)) {
+        for (const found of content.matchAll(re)) {
+          const [match] = found;
           namedSecret = true;
           const role = id === 'jwt' ? jwtRole(match) : null;
           if (role === 'anon') continue; // public by design
-          const severity = role === 'service_role' ? 'critical' : id === 'jwt' ? 'medium' : 'high';
+          const local = id === 'url-credentials' && LOCAL_HOST.test(content.slice(found.index + match.length));
+          const severity = role === 'service_role' ? 'critical' : id === 'jwt' || local ? 'medium' : 'high';
           add({ rule: `secret:${id}`, checkpoint: 'bag-check', severity, ...at, snippet: mask(match), hint: role === 'service_role' ? 'Supabase service_role key: bypasses every access rule.' : `${label} in a file.` });
         }
       }
@@ -152,7 +158,7 @@ export function scan(root, { diffBase = null } = {}) {
       if (content.length > MAX_LINE) return;
       for (const rule of RULES) {
         if (rule.files.test(file) && rule.re.test(content)) {
-          add({ rule: rule.id, checkpoint: rule.checkpoint, severity: rule.severity, ...at, snippet: redact(content.trim()).slice(0, 200), hint: rule.hint });
+          add({ rule: rule.id, checkpoint: rule.checkpoint, severity: rule.severity, ...at, ...context(file), snippet: redact(content.trim()).slice(0, 200), hint: rule.hint });
         }
       }
     });
@@ -203,7 +209,16 @@ export function scan(root, { diffBase = null } = {}) {
     }
   }
 
-  leads.sort((a, b) => RANK[b.severity] - RANK[a.severity] || a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
-  const capped = Object.entries(counts).filter(([, n]) => n > MAX_PER_RULE).map(([rule, total]) => ({ rule, shown: MAX_PER_RULE, total }));
+  // Cut long lists only after sorting, so test files never push out a serious lead.
+  const byPlace = (a, b) => RANK[b.severity] - RANK[a.severity] || a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0);
+  const leads = [];
+  const capped = [];
+  for (const [rule, all] of byRule) {
+    all.sort((a, b) => Boolean(a.likely_not_production) - Boolean(b.likely_not_production) || byPlace(a, b));
+    const cut = all.splice(MAX_PER_RULE);
+    leads.push(...all);
+    if (cut.length) capped.push({ rule, checkpoint: all[0].checkpoint, shown: all.length, total: all.length + cut.length, serious_not_shown: cut.filter(isSerious).length });
+  }
+  leads.sort(byPlace);
   return { scope: only ? `changes since ${diffBase}` : 'full project', files_scanned: files.length, leads, capped, not_scanned: notScanned };
 }
