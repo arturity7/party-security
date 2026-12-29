@@ -33,7 +33,7 @@ Every contribution counts: a false alarm you hit, a hole we missed, a clearer se
 ```bash
 node --test
 claude plugin validate .
-claude --plugin-dir .
+claude --plugin-dir /path/to/party-security   # from a copy of examples/leaky-lounge
 ```
 
 A new pattern needs two tests: one that finds the problem, and one that stays quiet on safe code. Build fake keys at runtime, as in `tests/helpers.mjs`, so that GitHub does not take them for real ones.
