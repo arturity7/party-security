@@ -118,6 +118,8 @@ function maskQuoted([, name, separator, quote, value]) {
   return hide(value) === value ? null : `${name}${separator}${quote}${mask(value)}${quote}`;
 }
 
+const CODE_FILE = /\.(?:[cm]?[jt]sx?|json|ya?ml|toml|py|rb|go|java|kt|php|cs|rs|sql|sh|md|html?|css|vue|svelte)$/i;
+
 function maskUnquoted(match, text) {
   const [all, name, separator, rest] = match;
   // DB_PASSWORD=... is an environment file; ";Password=...;" is a connection string.
@@ -126,6 +128,7 @@ function maskUnquoted(match, text) {
   const value = environment ? rest : rest.split(/[;,&]/)[0];
   if (!value || isHarmless(value) || isMasked(rest)) return null;
   if (separator === ':' && /\.\w{1,6}$/.test(name) && /^\d+\W*$/.test(value)) return null; // src/auth.js:12
+  if (separator === ':' && CODE_FILE.test(name) && /^\d{1,5}-\d{1,5}\W*$/.test(value)) return null; // src/secrets.js:12-20
   if (!environment && !connection) {
     if (TYPES.test(value)) return null;
     const end = match.index + all.length;

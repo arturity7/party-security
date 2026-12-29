@@ -194,11 +194,12 @@ code,pre{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;font-
 code{background:var(--code);padding:1px 5px;border-radius:3px}
 pre{background:var(--code);border:1px solid var(--line);border-radius:4px;padding:12px 14px;overflow:auto;margin:0 0 14px;white-space:pre-wrap;overflow-wrap:anywhere}
 article p{margin:0 0 10px;max-width:72ch}article ol{margin:0 0 10px;padding-left:22px;max-width:72ch}article h4{margin:16px 0 4px;font-size:15px}
+a{color:inherit}
 .short{font-size:17px;border-left:4px solid var(--hivis);padding:2px 0 2px 14px}
 dl.terms{margin:0 0 10px;max-width:72ch}dl.terms dt{font-weight:600}dl.terms dd{margin:0 0 6px}
 .glance{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:6px}
 .glance li{display:grid;grid-template-columns:9.5em 1fr;gap:4px 14px;padding:10px 14px;border-bottom:1px solid var(--line)}.glance li:last-child{border-bottom:0}
-.glance a{color:inherit}@media (max-width:560px){.glance li{grid-template-columns:1fr}}
+@media (max-width:560px){.glance li{grid-template-columns:1fr}}
 details.levels{margin:12px 0 0}details.levels dl{margin:0}
 .second{color:var(--soft);font-size:14px}
 details summary{cursor:pointer;font-weight:600;font-size:14px;margin:0 0 8px}

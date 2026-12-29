@@ -224,6 +224,8 @@ test('leaves code and sentences readable', () => {
     'docker run -u 1000:1000 app', 'The password is stored in plain text.', 'Hash the password with argon2 first.', 'run_id 3f0c6a52-7f0e-4f53-9f0b-2d8f5a1c9e77', '--auth none', 'key: value1', "createHash('md5').update(password).digest('hex')", "auth.post('/signup', handler)", "const { password, role = 'guest' } = req.body;", 'Names such as `app.SECRET`, `jwt_secret` or `Db_Password`.',
     'To pass `--untracked-files=normal`, change `snapshot`.', "setHeader('Allow-Credentials', 'true')", 'Use `curl -u user:pass`, not this.', 'primary key = id1',
   ]) assert.equal(redact(text), text);
+  for (const text of ['See `secrets.mjs:20-24`.', 'secrets.mjs:1-20,30-32', 'lib/token.js:10,12']) assert.equal(redact(text), text);
+  for (const text of ['db.secret:1234-5678', 'password: 1234-5678', 'secrets.mjs:123456-7890']) assert.notEqual(redact(text), text, text);
 });
 
 test('masking stays fast on a hostile text', () => {
