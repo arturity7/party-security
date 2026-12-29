@@ -75,6 +75,9 @@ const LOCKFILES_FOR = {
   Gemfile: ['Gemfile.lock'],
 };
 
+// Not used for committed key files: a leaked key is leaked in any folder.
+const context = (file) => (NOT_PRODUCTION.test(file) ? { likely_not_production: true } : {});
+
 export function scan(root, { diffBase = null } = {}) {
   const { files: allFiles, tracked } = listFiles(root);
   const only = diffBase ? changedFiles(root, diffBase) : null;
@@ -88,7 +91,9 @@ export function scan(root, { diffBase = null } = {}) {
     if (counts[lead.rule] <= MAX_PER_RULE) leads.push(lead);
   };
 
-  const tables = new Map(); // table name -> where it was created
+  // A demo may reuse a table name of the real app, so the two are kept apart.
+  const tableKey = (table, file) => `${NOT_PRODUCTION.test(file) ? 'demo' : 'app'}:${table}`;
+  const tables = new Map(); // key -> table name and where it was created
   const protectedTables = new Set();
   let usesSupabase = allFiles.some((f) => /(?:^|\/)supabase\/(?:migrations|config\.toml)/.test(f));
 
@@ -112,9 +117,8 @@ export function scan(root, { diffBase = null } = {}) {
     if (/@supabase\/|\bsupabase\b.*\bcreateClient\b/.test(text)) usesSupabase = true;
 
     const lock = LOCKFILE.test(file);
-    const demote = NOT_PRODUCTION.test(file);
     text.split(/\r?\n/).forEach((content, index) => {
-      const at = { file, line: index + 1, ...(demote && { likely_not_production: true }) };
+      const at = { file, line: index + 1, ...context(file) };
       if (lock) return;
 
       let namedSecret = false;
@@ -145,23 +149,23 @@ export function scan(root, { diffBase = null } = {}) {
       const sql = text.replace(/--[^\n]*/g, (comment) => ' '.repeat(comment.length));
       const name = (raw) => raw.replace(/"/g, '').toLowerCase().replace(/^public\./, '');
       for (const m of sql.matchAll(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?([\w."]+)/gi)) {
-        tables.set(name(m[1]), { file, line: sql.slice(0, m.index).split('\n').length });
+        tables.set(tableKey(name(m[1]), file), { table: name(m[1]), file, line: sql.slice(0, m.index).split('\n').length });
       }
       for (const m of sql.matchAll(/\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w."]+)\s+enable\s+row\s+level\s+security/gi)) {
-        protectedTables.add(name(m[1]));
+        protectedTables.add(tableKey(name(m[1]), file));
       }
     }
     if (/(?:^|\/)Dockerfile[^/]*$/i.test(file) && !/^\s*USER\s+(?!root\b|0\b)/im.test(text)) {
-      add({ rule: 'docker-root', checkpoint: 'perimeter', severity: 'low', file, line: 1, hint: 'No USER line: the container may run as root.' });
+      add({ rule: 'docker-root', checkpoint: 'perimeter', severity: 'low', file, line: 1, ...context(file), hint: 'No USER line: the container may run as root.' });
     }
   }
 
   // Checks that need the whole project; a diff alone would give wrong answers.
   if (!only) {
     if (usesSupabase) {
-      for (const [table, at] of tables) {
-        if (!table.includes('.') && !protectedTables.has(table)) {
-          add({ rule: 'supabase-no-rls', checkpoint: 'id-check', severity: 'high', ...at, snippet: `table ${table}`, hint: 'No "enable row level security" found for this table.' });
+      for (const [key, { table, ...at }] of tables) {
+        if (!table.includes('.') && !protectedTables.has(key)) {
+          add({ rule: 'supabase-no-rls', checkpoint: 'id-check', severity: 'high', ...at, ...context(at.file), snippet: `table ${table}`, hint: 'No "enable row level security" found for this table.' });
         }
       }
     }
@@ -176,7 +180,7 @@ export function scan(root, { diffBase = null } = {}) {
         if (found || dir === '.') break;
         dir = dirname(dir);
       }
-      if (!found) add({ rule: 'no-lockfile', checkpoint: 'guest-list', severity: 'low', file, line: 1, hint: 'No lockfile: installs are not repeatable.' });
+      if (!found) add({ rule: 'no-lockfile', checkpoint: 'guest-list', severity: 'low', file, line: 1, ...context(file), hint: 'No lockfile: installs are not repeatable.' });
     }
     const history = git(root, ['log', '--all', '--diff-filter=A', '--name-only', '--format=', '-z', '--', '*.env', '*.env.*', '*.pem', '*id_rsa*', '*.p12']) ?? '';
     for (const file of new Set(history.split('\0').map((f) => f.trim()).filter(Boolean))) {

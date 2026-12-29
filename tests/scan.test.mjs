@@ -82,3 +82,20 @@ test('mask and redact', () => {
   assert.ok(!text.includes(fake.aws) && !text.includes('correct-horse'));
   assert.equal(redact(text), text, 'redacting twice changes nothing');
 });
+
+test('whole-project leads in demo folders are marked like the others', (t) => {
+  const app = {
+    'supabase/migrations/1.sql': 'create table guests (id int);',
+    Dockerfile: 'FROM node:24\n',
+    'package.json': '{"dependencies":{"a":"1"}}',
+  };
+  const demo = Object.fromEntries(Object.entries(app).map(([name, text]) => [`examples/app/${name}`, text]));
+  const { leads } = scan(project(t, { ...app, ...demo }));
+  for (const rule of ['supabase-no-rls', 'docker-root', 'no-lockfile']) {
+    assert.deepEqual(
+      leads.filter((l) => l.rule === rule).map((l) => [l.file.startsWith('examples/'), Boolean(l.likely_not_production)]).sort(),
+      [[false, false], [true, true]],
+      rule,
+    );
+  }
+});
