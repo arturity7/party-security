@@ -93,6 +93,21 @@ test('finishes quickly on a hostile line', (t) => {
   assert.ok(Date.now() - start < 5_000, `took ${Date.now() - start} ms`);
 });
 
+test('finishes quickly on hostile files of every kind', (t) => {
+  const fill = (unit) => unit.repeat(Math.floor(300_000 / unit.length));
+  const units = ['eyJ-', 'eyJabcdefgh.', 'supabase ', 'supabase\n', 'SG.aaaaaaaaaaaaaaaaa-', 'Bearer ', 'Bearer a.', 'sk-', 'a://b:', 'password ', 'password="', 'secret: ', 'token||', 'import ', "from './", '-----BEGIN A ', 'A '];
+  const files = Object.fromEntries(units.map((unit, i) => [`f${i}.js`, fill(unit)]));
+  const root = project(t, { ...files, Dockerfile: fill('\n'), 'x/Dockerfile': fill(' '), 'a.sql': fill('create table '), 'b.sql': fill('alter table '), 'c.yml': fill('token: '), '.npmrc': fill(':_auth') });
+  const start = Date.now();
+  scan(root);
+  assert.ok(Date.now() - start < 10_000, `took ${Date.now() - start} ms`); // one bad pattern takes that long alone
+});
+
+test('still finds what the faster patterns look for', (t) => {
+  const root = project(t, { 'a.js': `x = "${fake.jwt('service_role')}"`, 'b.js': "const supabase = createClient(url, key)", 'm.sql': 'create table a (id int);', Dockerfile: 'FROM x\n  USER app\n', 'x/Dockerfile': 'FROM x\nUSER root\n' });
+  assert.deepEqual(scan(root).leads.map((l) => `${l.rule} ${l.file}`).sort(), ['docker-root x/Dockerfile', 'secret:jwt a.js', 'supabase-no-rls m.sql']);
+});
+
 test('demo app: the planted holes show up', () => {
   const root = fileURLToPath(new URL('../examples/leaky-lounge/', import.meta.url));
   const found = new Set(rules(scan(root)));

@@ -1,6 +1,7 @@
 // Credential patterns, shared by the door scan (to find them) and the report
 // (to make sure a real key never ends up printed in a report). A lead is "high"
-// unless the pattern says otherwise.
+// unless the pattern says otherwise. They run on whole lines, and a hostile line
+// can have 1.5 million characters: a pattern must not start again inside its own match.
 
 export const SECRET_PATTERNS = [
   { id: 'aws-access-key', label: 'AWS access key ID', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
@@ -17,7 +18,7 @@ export const SECRET_PATTERNS = [
   { id: 'npm-token', label: 'npm token', re: /\bnpm_[A-Za-z0-9]{36}\b/g },
   { id: 'supabase-secret', label: 'Supabase secret key', re: /\bsb_secret_[A-Za-z0-9_-]{20,}/g },
   { id: 'private-key', label: 'Private key', re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g },
-  { id: 'jwt', label: 'JSON Web Token', re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
+  { id: 'jwt', label: 'JSON Web Token', re: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
   { id: 'bearer-token', label: 'Bearer token', severity: 'medium', re: /\bBearer\s+(?=[A-Za-z._~+/-]{0,200}\d)[A-Za-z0-9._~+/-]{16,}=*/g },
   {
     id: 'url-credentials',

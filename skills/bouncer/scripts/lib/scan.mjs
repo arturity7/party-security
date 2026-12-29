@@ -168,11 +168,11 @@ export function scan(root, { diffBase = null } = {}) {
       continue;
     }
     if (JS.test(file)) imports.set(file, [...text.matchAll(IMPORT)].map((m) => posix.join(posix.dirname(file), m[1])));
-    if (/@supabase\/|\bsupabase\b.*\bcreateClient\b/.test(text)) usesSupabase = true;
+    if (/@supabase\/|\bsupabase\b.{0,300}\bcreateClient\b/.test(text)) usesSupabase = true;
 
     text.split(/\r?\n/).forEach((content, index) => {
       const at = { file, line: index + 1 };
-      if (lock) return;
+      if (lock || !content.trim()) return;
 
       let namedSecret = false;
       for (const { id, label, re, severity: usual = 'high' } of SECRET_PATTERNS) {
@@ -227,7 +227,7 @@ export function scan(root, { diffBase = null } = {}) {
         protectedTables.add(tableKey(name(m[1]), file));
       }
     }
-    if (/(?:^|\/)Dockerfile[^/]*$/i.test(file) && !/^\s*USER\s+(?!root\b|0\b)/im.test(text)) {
+    if (/(?:^|\/)Dockerfile[^/]*$/i.test(file) && !/^[ \t]*USER[ \t]+(?!root\b|0\b)/im.test(text)) {
       add({ rule: 'docker-root', checkpoint: 'perimeter', severity: 'low', file, line: 1, ...context(file), hint: 'No USER line: the container may run as root.' });
     }
   }
