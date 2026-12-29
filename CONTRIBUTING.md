@@ -38,4 +38,6 @@ claude --plugin-dir /path/to/party-security   # from a copy of examples/leaky-lo
 
 A new pattern needs two tests: one that finds the problem, and one that stays quiet on safe code. Build fake keys at runtime, as in `tests/helpers.mjs`, so that GitHub does not take them for real ones.
 
+After a release that changes the scripts, put its commit and version in `docs/gate.md`, in a commit of its own.
+
 Commits follow [Conventional Commits](https://www.conventionalcommits.org): `feat:`, `fix:`, `docs:`, `test:`.

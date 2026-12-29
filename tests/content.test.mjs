@@ -33,6 +33,12 @@ test('the skill pre-approves exact commands, not any argument', () => {
   for (const [, block] of skill.matchAll(/```\n(node [^\n]*)\n```/g)) assert.ok(commands.includes(block), `not pre-approved: ${block}`);
 });
 
+test('the gate guide copies one exact version', () => {
+  const guide = read('docs/gate.md');
+  assert.match(guide, /git clone [^\n]*\ngit -C "\$dir" checkout -q [0-9a-f]{40} &&\n/);
+  assert.match(guide, /That commit is version \d+\.\d+\.\d+\./);
+});
+
 test('the documented findings example is valid', (t) => {
   const example = JSON.parse(read('skills/bouncer/references/findings-format.md').match(/```json\n([\s\S]*?)\n```/)[1]);
   const dir = project(t, { 'src/routes/invoices.js': '\n'.repeat(30) });

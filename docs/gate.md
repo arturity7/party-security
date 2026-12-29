@@ -4,14 +4,17 @@ By default Party Security only gives an opinion. If you want it to really stop y
 
 ## 1. Copy the scripts into your project
 
-The plugin folder changes with every update, so keep a copy:
+The plugin folder changes with every update, so keep a copy. These scripts will run on every push, so take one exact version and not whatever is on `main` today:
 
 ```bash
 dir=$(mktemp -d) &&
-git clone --depth 1 https://github.com/arturity7/party-security.git "$dir" &&
+git clone -q https://github.com/arturity7/party-security.git "$dir" &&
+git -C "$dir" checkout -q fd0c6c47679c4fbd3c06c3f4146c6380b7dc9d4d &&
 mkdir -p tools/party-security &&
 cp -r "$dir/skills/bouncer/scripts/." tools/party-security/
 ```
+
+That commit is version 0.1.4. Commit the copy to your project too. When you update it later, `git diff` shows what changed before it runs.
 
 ## 2. Add the hook
 
