@@ -27,10 +27,10 @@ const RULES = [
   { id: 'public-env-secret', checkpoint: 'bag-check', severity: 'high', files: /./, re: /\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|PUBLIC)_\w*(?:SECRET|SERVICE_ROLE|PRIVATE|PASSWORD)\w*/, hint: 'This prefix ships the value to every browser.' },
   { id: 'weak-hash', checkpoint: 'bag-check', severity: 'medium', files: CODE, re: /createHash\(\s*["'](?:md5|sha1)["']|hashlib\.(?:md5|sha1)\(|\bmd5\(|MessageDigest\.getInstance\(\s*"(?:MD5|SHA-?1)"/i, hint: 'Fine for checksums, not for passwords or tokens.' },
   { id: 'predictable-token', checkpoint: 'bag-check', severity: 'medium', files: CODE, re: /(?:token|secret|otp|code|session|password|nonce)\w*\s*[:=][^;\n]{0,80}(?:Math\.random\(|\brandom\.(?:random|randint|choice)\()/i, hint: 'Not a cryptographic random source.' },
-  { id: 'secret-fallback', checkpoint: 'bag-check', severity: 'high', files: CODE, re: /(?:SECRET|PASSWORD|PRIVATE_KEY|API_KEY|TOKEN)\w{0,40}["'\])]*\s*(?:\|\||\?\?|,)\s*["'][^"']{3,}["']/, hint: 'If the variable is missing, a value from the source code is used.' },
+  { id: 'secret-fallback', endsInSecret: true, checkpoint: 'bag-check', severity: 'high', files: CODE, re: /(?:SECRET|PASSWORD|PRIVATE_KEY|API_KEY|TOKEN)\w{0,40}["'\])]*\s*(?:\|\||\?\?|,)\s*["'][^"']{3,}["']/, hint: 'If the variable is missing, a value from the source code is used.' },
   // ID check
   { id: 'role-from-visitor', checkpoint: 'id-check', severity: 'high', files: JS, re: /\{[^{}]{0,300}\b(?:role|isAdmin|is_admin|permissions)\b[^{}]{0,300}\}\s*=\s*(?:await\s+)?(?:req|request|ctx\.request)\.(?:body|json|query)\b|\breq\.(?:body|query)\.(?:role|isAdmin|is_admin|userId|user_id)\b/, hint: 'Access data taken from the request.' },
-  { id: 'default-credentials', checkpoint: 'id-check', severity: 'high', files: CODE, re: /(?:password|passwd|pwd|pass)["']?\s*(?:={1,3}|:)\s*["'](?:admin|administrator|password|passw0rd|root|123456\d*|qwerty|letmein|changeme|secret|default)["']/i, hint: 'Guessable password in code.' },
+  { id: 'default-credentials', endsInSecret: true, checkpoint: 'id-check', severity: 'high', files: CODE, re: /(?:password|passwd|pwd|pass)["']?\s*(?:={1,3}|:)\s*["'](?:admin|administrator|password|passw0rd|root|123456\d*|qwerty|letmein|changeme|secret|default)["']/i, hint: 'Guessable password in code.' },
   { id: 'jwt-not-verified', checkpoint: 'id-check', severity: 'high', files: CODE, re: /["']?verify_signature["']?\s*[:=]\s*False|algorithms?["']?\s*[:=]\s*\[?\s*["']none["']/i, hint: 'Token signature is not checked.' },
   { id: 'jwt-decode', checkpoint: 'id-check', severity: 'medium', files: JS, re: /\bjwt\.decode\(|\bjwtDecode\(|\bjwt_decode\(/, hint: 'Decoding is not verifying. Is it used for an access decision?' },
   { id: 'client-role-check', checkpoint: 'id-check', severity: 'medium', files: JS, re: /localStorage\.getItem\(\s*["'](?:role|is_?admin|admin|user_?role|permissions?)["']/i, hint: 'The visitor controls localStorage.' },
@@ -93,6 +93,12 @@ function installsNothing(path) {
 
 // Not used for secrets and committed key files: a leaked key is leaked in any folder.
 const context = (file) => (NOT_PRODUCTION.test(file) ? { likely_not_production: true } : {});
+
+/** Two rules know where the secret is, so its value is hidden without relying on redact(). */
+function snippet(content, { re, endsInSecret }) {
+  const safe = endsInSecret ? content.replace(re, (match) => match.replace(/(["'])([^"']*)\1$/, (_, quote, value) => `${quote}${mask(value)}${quote}`)) : content;
+  return redact(safe.trim()).slice(0, 200);
+}
 
 /** Leads that need an answer in the report. */
 export const isSerious = (lead) => RANK[lead.severity] >= RANK.high && !lead.likely_not_production;
@@ -163,7 +169,7 @@ export function scan(root, { diffBase = null } = {}) {
       if (content.length > MAX_LINE) return;
       for (const rule of RULES) {
         if (rule.files.test(file) && rule.re.test(content)) {
-          add({ rule: rule.id, checkpoint: rule.checkpoint, severity: rule.severity, ...at, ...context(file), snippet: redact(content.trim()).slice(0, 200), hint: rule.hint });
+          add({ rule: rule.id, checkpoint: rule.checkpoint, severity: rule.severity, ...at, ...context(file), snippet: snippet(content, rule), hint: rule.hint });
         }
       }
     });

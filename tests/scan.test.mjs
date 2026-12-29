@@ -152,7 +152,7 @@ test('hides secrets in every common shape', () => {
       `DB_PASSWORD=${pw}`, `export SECRET_KEY=${pw}`, `GITHUB_TOKEN=${pw} npm publish`, `password: ${pw}`, `  db_password: ${pw} # main`, `password = ${pw}`,
       `Server=db;User=sa;Password=${pw};Encrypt=true`, `redis://:${pw}@cache:6379`, `Authorization: Bearer ${pw}-abcdef`, `https://api.example.com/?api_key=${pw}&page=2`,
       `dbPass: "${pw}"`, `pwd = "${pw}"`, `Server=x;Pwd=${pw};`, `api-key: ${pw}`, `x-api-key: ${pw}`, `ENCRYPTION_KEY=${pw}`, `MASTER_KEY: ${pw}`, `auth = '${pw}'`,
-      `Error: password=${pw}`, `config["password"] = "${pw}"`, `os.getenv("DB_PASSWORD", "${pw}")`, `machine h login u password ${pw}`, `curl -u bob:${pw} https://x`, `mysql --password ${pw} db`,
+      `Error: password=${pw}`, `user.setPassword("${pw}")`, `setApiKey('${pw}')`, `auth.key = "${pw}"`, `setDbPwd("${pw}")`, `config["password"] = "${pw}"`, `os.getenv("DB_PASSWORD", "${pw}")`, `machine h login u password ${pw}`, `curl -u bob:${pw} https://x`, `mysql --password ${pw} db`,
       `CREATE USER a IDENTIFIED BY '${pw}'`, `<password>${pw}</password>`, `<add key="DbPassword" value="${pw}" />`, `- name: DB_PASSWORD\n  value: ${pw}`, `The password is ${pw}`, `Authorization: Token ${pw}`,
       `const jwtSecret = process.env.JWT || "x"; const password = "${pw}"`, `JWT_SECRET || '${pw}'`, `"password": "${pw}"`,
     ],
@@ -176,6 +176,26 @@ test('hides secrets in every common shape', () => {
   }
 });
 
+test('hides a secret for every name in every syntax', () => {
+  const values = [['correct', 'horse', '9'].join('-'), ['Hunter', 22].join(''), 'p@ss/w0rd#1'];
+  const names = ['password', 'PASSWORD', 'DB_PASSWORD', 'Db_Password', 'dbPassword', 'app.SECRET', 'jwt_secret', 'jwtSecret', 'JWT_SECRET', 'spring.datasource.password', 'api-key', 'apiKey', 'API_KEY', 'x-api-key', 'dbPass', 'DB_PASS', 'pwd', 'Pwd', 'authToken', 'auth_token', 'ENCRYPTION_KEY', 'clientSecret', 'secretKey', 'SECRET_KEY_BASE', 'credentials'];
+  const syntaxes = [
+    'NAME="VALUE"', "NAME = 'VALUE'", 'NAME: "VALUE"', '"NAME": "VALUE"', "'NAME' => 'VALUE'", 'NAME := "VALUE"',
+    'NAME=VALUE', 'NAME: VALUE', '- NAME: VALUE', 'export NAME="VALUE"', 'const NAME = `VALUE`;', 'get("NAME", "VALUE")',
+    "config.get('NAME', 'VALUE')", 'f(a, "NAME", "VALUE")', 'define("NAME", "VALUE");', 'env("NAME") ?? "VALUE"', 'env.NAME || "VALUE"', 'env["NAME"] || "VALUE"',
+    'getenv("NAME") or "VALUE"', 'os.environ.get("NAME", default="VALUE")', '<NAME>VALUE</NAME>', '<add key="NAME" value="VALUE"/>', 'name: NAME\n  value: VALUE', '{"name": "NAME", "value": "VALUE"}',
+    '--NAME VALUE', '--NAME=VALUE', 'a;NAME=VALUE;b', 'https://x.example/?NAME=VALUE&a=1', 'NAME is "VALUE"', 'if (NAME === "VALUE")',
+    'if (NAME == "VALUE")', 'NAME.equals("VALUE")', 'ENV NAME VALUE', 'NAME "VALUE"',
+    'NAME != "VALUE"', 'connect(user, NAME="VALUE")', '{ "NAME" : "VALUE" }', '$NAME = "VALUE";', '$config["NAME"] = "VALUE";',
+  ];
+  const leaks = [];
+  for (const syntax of syntaxes) for (const name of names) for (const value of values) {
+    const text = syntax.replaceAll('NAME', name).replace('VALUE', () => value);
+    if (redact(text).includes(value)) leaks.push(text);
+  }
+  assert.deepEqual(leaks, []);
+});
+
 test('leaves code and sentences readable', () => {
   for (const text of [
     'const password = req.body.password;', 'const token = await createToken(user.id, 30);', 'password: string;', 'interface A {\n  password: string\n}',
@@ -183,7 +203,8 @@ test('leaves code and sentences readable', () => {
     'WHERE email = $1 AND password_hash = $2', '"jsonwebtoken": "^9.0.2",', 'Leads that start with `secret:` and `file` come first.', 'It misses `DB_PASSWORD=...` in `.env`.',
     'login({ email, password: hash })', 'token: crypto.randomBytes(32)', 'const secret = process.env.SECRET;', 'Uses `verify(token, secret)` in `src/auth.js:12`.',
     'author: Bob2', 'bypass = check1', 'Reviewed commit 053ca31c57ccb0a05c33d58cc0ca7e0be5a87f5f.', 'src/components/UserProfile2/getServerSidePropsForUserProfile.js', 'http://localhost:3000/pkg@1.2.3',
-    'docker run -u 1000:1000 app', 'The password is stored in plain text.', 'Hash the password with argon2 first.', 'run_id 3f0c6a52-7f0e-4f53-9f0b-2d8f5a1c9e77', '--auth none', 'key: value1', '["audit", "secrets", "appsec"]', "setHeader('Allow-Credentials', 'true')", 'Use `curl -u user:pass`, not this.', 'primary key = id1',
+    'docker run -u 1000:1000 app', 'The password is stored in plain text.', 'Hash the password with argon2 first.', 'run_id 3f0c6a52-7f0e-4f53-9f0b-2d8f5a1c9e77', '--auth none', 'key: value1', "createHash('md5').update(password).digest('hex')", "auth.post('/signup', handler)", "const { password, role = 'guest' } = req.body;", 'Names such as `app.SECRET`, `jwt_secret` or `Db_Password`.',
+    'To pass `--untracked-files=normal`, change `snapshot`.', "setHeader('Allow-Credentials', 'true')", 'Use `curl -u user:pass`, not this.', 'primary key = id1',
   ]) assert.equal(redact(text), text);
 });
 

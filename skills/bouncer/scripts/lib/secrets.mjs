@@ -62,25 +62,35 @@ export function jwtRole(token) {
 // hiding a harmless word is better than printing a password.
 
 const SECRET_WORDS = new Set(['pass', 'pwd', 'pw', 'auth', 'passcode', 'passkey', 'credential', 'credentials', 'creds']);
-const KEY_OWNERS = new Set(['api', 'private', 'access', 'account', 'signing', 'signature', 'encryption', 'encrypt', 'master', 'client', 'service', 'shared', 'app', 'license', 'deploy', 'ssh', 'storage', 'hmac', 'jwt', 'session', 'cookie']);
+const KEY_OWNERS = new Set(['api', 'auth', 'private', 'access', 'account', 'signing', 'signature', 'encryption', 'encrypt', 'master', 'client', 'service', 'shared', 'app', 'license', 'deploy', 'ssh', 'storage', 'hmac', 'jwt', 'session', 'cookie']);
 
 /** Decides by the words in a name, so dbPass, api-key and ENCRYPTION_KEY count, and author or bypass do not. */
 export function isSecretName(name) {
   if (/password|passwd|passphrase|secret|token|apikey|connectionstring/i.test(name)) return true;
   const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  return words.some((word, i) => SECRET_WORDS.has(word) || (word === 'key' && KEY_OWNERS.has(words[i - 1]))) || /^[A-Z0-9_]+_KEY$/.test(name);
+  const router = /\bauth\.\w/i.test(name); // auth.post("/login") is a route
+  const isSecret = (word, i) => {
+    if (word === 'key') return KEY_OWNERS.has(words[i - 1]);
+    return word === 'auth' ? !router : SECRET_WORDS.has(word);
+  };
+  return words.some(isSecret) || /^[A-Z0-9_]+_KEY$/.test(name);
 }
 
 /** Points to a secret kept elsewhere: ${DB_PASS}, $DB_PASS, %DB_PASS%, {{ pass }}, <your password>, process.env.X */
 const isReference = (value) => /^(?:\$\{|\$\(|\{\{|<|\$[A-Z_][A-Z0-9_]*\b|%\w+%|process\.env\b|import\.meta\b|os\.(?:environ|getenv)\b)/.test(value);
 /** SQL parameters ($2), package versions (^9.0.2), punctuation (...) and words from examples hold no secret. */
-const isHarmless = (value) => isReference(value) || /^(?:true|false|none|null|undefined|string|user|pass|password)$/i.test(value) || /^(?:\$\d+\W*|[\^~]?\d+\.\d+\.\d+|[^A-Za-z0-9]+)$/.test(value);
+const isHarmless = (value) => isReference(value) || /^(?:true|false|none|null|undefined|string|user|pass|password|value)$/i.test(value) || /^(?:\$\d+\W*|[\^~]?\d+\.\d+\.\d+|[^A-Za-z0-9]+)$/.test(value);
 const isMasked = (value) => value.includes('…[masked');
 const hide = (value) => (isHarmless(value) || isMasked(value) ? value : mask(value));
 const TYPES = /^(?:string|str|text|varchar|number|int|boolean|bool|any|unknown|null|none|nil|undefined|true|false)\b/i;
 
-// name = "value", "name": "value", name || "value"
-const QUOTED_RE = /(?<![\w.-])([\w.-]{1,80})(["']?\]?\s{0,5}(?:[:=]{1,3}|=>|\|\||\?\?|,)\s{0,5})(["'`])([^\s,"'`][^"'`\n]{0,499})\3/g;
+// A name, something that ties it to a value, and the value in quotes:
+// name = "value", "name": "value", get("name", "value"), name || "value", name.equals("value"), setName("value")
+// Backticks also mark code in a sentence ("pass `x` to the token `y`"), so they need a real operator.
+const CLOSE = String.raw`["'${'`'}]?[\])]{0,3}\s{0,5}`;
+const OPERATOR = String.raw`!?[:=]{1,3}|=>|\|\||\?\?|\?:`;
+const TIE = String.raw`(?:${OPERATOR}|,(?:\s{0,5}(?:default|fallback|value)\s{0,3}=)?|\b(?:or|is|was)\b|\.(?:equals|compare|eq)\w{0,20}\(|\()?`;
+const QUOTED_RE = new RegExp(String.raw`(?<![\w.-])([\w.-]{1,80})(${CLOSE}(?:${TIE}\s{0,5}(?=["'])|(?:${OPERATOR})\s{0,5}(?=${'`'})))(["'${'`'}])([^\s,"'${'`'}][^"'${'`'}\n]{0,499})\3`, 'g');
 // name=value, name: value
 const UNQUOTED_RE = /(?<![\w.-])([\w.-]{1,80})(["']?[ \t]{0,5}(?::(?![:/])|=(?![=>]))[ \t]{0,5})([^\s"'`]{1,500})/g;
 
@@ -105,7 +115,6 @@ function maskPairs(text, re, maskValue) {
 }
 
 function maskQuoted([, name, separator, quote, value]) {
-  if (separator.includes(',') && !/^[A-Z0-9_]+$/.test(name)) return null; // getenv("DB_PASSWORD", "x") yes, a list of words no
   return hide(value) === value ? null : `${name}${separator}${quote}${mask(value)}${quote}`;
 }
 
@@ -134,11 +143,12 @@ function maskUnquoted(match, text) {
 // Places where a secret has no "name = value" shape. The last group is the secret.
 const NAMED_ELSEWHERE = [
   /()()(\blogin\s+\S{1,100}\s+(?:password|account)\s+)(\S{1,500})/gi, // .netrc
+  /()(\b(?:ENV|ARG|SETX?|setenv)\s{1,5}([\w.-]{1,80})\s{1,5})([^\s"'=]{1,500})/g, // Dockerfile, Windows
   /()()(\bidentified\s+by\s+["']?)([^\s"';]{1,500})/gi, // SQL
   /()()(\bauthorization["']?\s{0,5}[:=]\s{0,5}["'`]?(?:basic|bearer|token|digest|apikey)\s{1,5})([^\s"'`]{1,2000})/gi,
   /()(<([\w.:-]{1,80})>\s{0,20})([^<\s][^<]{0,500})(?=<\/)/g, // <password>x</password>
-  /()(\b(?:key|name)\s{0,5}[:=]\s{0,5}["']?([\w.:-]{1,80})["']?,?\s{1,40}["']?value["']?\s{0,5}[:=]\s{0,5}["']?)([^\s"'<>]{1,500})/gi, // XML settings, Kubernetes
-  /()((?<![\w-])--?([a-z][\w-]{1,40})(?:\s{1,5}|=)["']?)([^\s"'-][^\s"']{0,500})/gi, // --password x
+  /()(\b(?:key|name)["']?\s{0,5}[:=]\s{0,5}["']?([\w.:-]{1,80})["']?,?\s{1,40}["']?value["']?\s{0,5}[:=]\s{0,5}["']?)([^\s"'<>]{1,500})/gi, // XML settings, Kubernetes
+  /()((?<![\w-])--?([a-z][\w.-]{1,40})(?:\s{1,5}|=)["']?)([^\s"'-][^\s"']{0,500})/gi, // --password x
 ];
 const USER_AND_PASSWORD_RE = /((?<![\w-])(?:-u|--user|--proxy-user)(?:\s{0,5}|=)["']?[^\s:"'`]{0,100}:)([^\s"'`]{1,500})/g; // curl -u
 const PLAIN_PASSWORD_RE = /(\b(?:password|passwd|passphrase|pwd|pass)(?:\s{1,5}(?:is|was))?\s{1,5}["'`]?)((?=[^\s"'`]*[A-Za-z!@#$%^&*])(?=[^\s"'`]*\d)[^\s"'`]{6,200})/gi; // password hunter22
