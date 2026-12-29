@@ -2,23 +2,29 @@
 // The metal detector: a fast, offline pattern sweep. It produces LEADS for the
 // agents to look into, not findings. It reads files and writes one JSON file.
 //
-//   node door-scan.mjs [root] [--diff <base>] [--out <file>] [--fail-on critical|high|medium]
+//   node door-scan.mjs [root] [--diff <base>] [--prepare | --out <file>] [--fail-on critical|high|medium]
+//
+// --prepare writes <root>/.party-security/leads.json and puts a copy of the
+// checklists next to it. Agents may only read inside the project, so that is
+// where the checklists have to be.
 //
 // Exit codes: 0 done, 1 --fail-on threshold reached, 2 usage or runtime error.
 
-import { statSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { safeWrite } from './lib/output.mjs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { REPORT_DIR, safeWrite } from './lib/output.mjs';
 import { RANK, scan } from './lib/scan.mjs';
 
 function main(argv) {
-  const opts = { root: '.', diff: null, out: null, failOn: null };
+  const opts = { root: '.', diff: null, out: null, failOn: null, prepare: false };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = { '--diff': 'diff', '--out': 'out', '--fail-on': 'failOn' }[argv[i]];
     if (flag) {
       if (argv[i + 1] === undefined) throw new Error(`${argv[i]} needs a value`);
       opts[flag] = argv[(i += 1)];
-    } else if (argv[i].startsWith('-')) throw new Error(`Unknown option ${argv[i]}`);
+    } else if (argv[i] === '--prepare') opts.prepare = true;
+    else if (argv[i].startsWith('-')) throw new Error(`Unknown option ${argv[i]}`);
     else opts.root = argv[i];
   }
   if (opts.failOn && !(opts.failOn in RANK)) throw new Error('--fail-on must be critical, high, medium or low');
@@ -26,8 +32,15 @@ function main(argv) {
   const root = resolve(opts.root);
   if (!statSync(root).isDirectory()) throw new Error(`Not a directory: ${root}`);
   const result = scan(root, { diffBase: opts.diff });
+  if (opts.prepare) opts.out = join(root, REPORT_DIR, 'leads.json');
   if (opts.out) {
     safeWrite(opts.out, `${JSON.stringify(result, null, 2)}\n`);
+  }
+
+  if (opts.prepare) {
+    const references = fileURLToPath(new URL('../references/', import.meta.url));
+    for (const name of readdirSync(references)) safeWrite(join(root, REPORT_DIR, 'playbook', name), readFileSync(join(references, name), 'utf8'));
+    console.log(`Checklists: ${join(root, REPORT_DIR, 'playbook')}`);
   }
 
   console.log(`Door scan: ${result.files_scanned} files, ${result.leads.length} leads (${result.scope})`);

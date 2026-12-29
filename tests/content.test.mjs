@@ -18,9 +18,11 @@ test('every agent can only read', () => {
 test('the skill points to files that exist', () => {
   const skill = read('skills/bouncer/SKILL.md');
   const paths = [...skill.matchAll(/\$\{CLAUDE_SKILL_DIR\}\/([\w./-]+\w)/g)].map((m) => m[1]);
-  assert.ok(paths.length >= 10);
+  assert.ok(paths.length >= 5);
   for (const path of paths) assert.ok(existsSync(join(root, 'skills/bouncer', path)), path);
-  for (const id of Object.keys(CHECKPOINTS)) assert.ok(paths.includes(`references/${id}.md`), id);
+  const playbook = [...skill.matchAll(/\.party-security\/playbook\/([\w-]+\.md)/g)].map((m) => m[1]);
+  for (const id of Object.keys(CHECKPOINTS)) assert.ok(playbook.includes(`${id}.md`), id);
+  for (const name of playbook) assert.ok(existsSync(join(root, 'skills/bouncer/references', name)), name);
 });
 
 test('the documented findings example is valid', (t) => {

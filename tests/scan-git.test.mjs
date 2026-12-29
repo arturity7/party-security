@@ -30,7 +30,8 @@ test('diff mode looks only at changed files, committed or not', (t) => {
 test('command line: exit codes and output file', (t) => {
   const root = project(t, { 'a.js': 'eval(x)', 'tests/b.js': 'eval(x)' }, { git: true });
   const out = join(root, '.party-security', 'leads.json');
-  assert.equal(cli('door-scan.mjs', root, '--out', out).code, 0);
+  assert.equal(cli('door-scan.mjs', root, '--prepare').code, 0);
+  assert.match(readFileSync(join(root, '.party-security/playbook/house-rules.md'), 'utf8'), /House rules/);
   assert.equal(JSON.parse(readFileSync(out, 'utf8')).leads.length, 2);
   assert.equal(run(root, 'status', '--porcelain'), '', 'report folder must ignore itself');
   assert.equal(cli('door-scan.mjs', root, '--fail-on', 'high').code, 1);

@@ -42,10 +42,10 @@ Use Glob, Grep and Read to learn, in a few minutes: languages and frameworks, en
 Run this exactly as written, from the project directory, without `cd` or a pipe. Add `--diff <base>` in diff mode:
 
 ```
-node "${CLAUDE_SKILL_DIR}/scripts/door-scan.mjs" . --out .party-security/leads.json
+node "${CLAUDE_SKILL_DIR}/scripts/door-scan.mjs" . --prepare
 ```
 
-These are leads, not findings. Many are harmless. If Node.js is not available, say so, search with Grep instead, and mark Bag Check as `partial`.
+It writes `.party-security/leads.json` and copies the checklists to `.party-security/playbook/`, because agents can only read inside the project. These are leads, not findings. Many are harmless. If Node.js is not available, say so, search with Grep instead, mark Bag Check as `partial`, and copy the checklists from `${CLAUDE_SKILL_DIR}/references/` to `.party-security/playbook/` with Write.
 
 Only with `--online`: use a scanner that is already installed. Prefer `osv-scanner scan source -r .`. Otherwise, for npm projects, use `npm audit --package-lock-only --json`. Do not install a scanner. If none fits, note it in the Guest List coverage.
 
@@ -53,25 +53,26 @@ Only with `--domain`: `node "${CLAUDE_SKILL_DIR}/scripts/perimeter-check.mjs" <n
 
 ### 3. Send the team
 
-Start these six agents **in parallel, in one message**:
+Start these six agents **in parallel, in one message**. If your Agent tool lets you wait for the result, wait.
 
 | Agent | Checkpoint id | Checklist |
 | --- | --- | --- |
-| `id-checker` | `id-check` | `${CLAUDE_SKILL_DIR}/references/id-check.md` |
-| `pat-down` | `pat-down` | `${CLAUDE_SKILL_DIR}/references/pat-down.md` |
-| `bag-checker` | `bag-check` | `${CLAUDE_SKILL_DIR}/references/bag-check.md` |
-| `perimeter-guard` | `perimeter` | `${CLAUDE_SKILL_DIR}/references/perimeter.md` |
-| `guest-list` | `guest-list` | `${CLAUDE_SKILL_DIR}/references/guest-list.md` |
-| `floor-patrol` | `floor-patrol` | `${CLAUDE_SKILL_DIR}/references/floor-patrol.md` |
+| `id-checker` | `id-check` | `.party-security/playbook/id-check.md` |
+| `pat-down` | `pat-down` | `.party-security/playbook/pat-down.md` |
+| `bag-checker` | `bag-check` | `.party-security/playbook/bag-check.md` |
+| `perimeter-guard` | `perimeter` | `.party-security/playbook/perimeter.md` |
+| `guest-list` | `guest-list` | `.party-security/playbook/guest-list.md` |
+| `floor-patrol` | `floor-patrol` | `.party-security/playbook/floor-patrol.md` |
 
 When installed as a plugin, the names start with `party-security:`. If the agents are not installed, use a read-only agent such as `Explore` with the same prompt.
 
 Agents start with no context. Give each one:
 
 - the absolute path of the project, and the scope (in diff mode, the list of changed files);
-- the absolute path of its checklist and of `${CLAUDE_SKILL_DIR}/references/house-rules.md`;
+- the absolute path of its checklist and of `.party-security/playbook/house-rules.md`;
 - the venue brief;
-- the leads for its checkpoint, copied from `leads.json`, plus the `--online` or `--domain` results that concern it.
+- the absolute path of `.party-security/leads.json`, and the name of its checkpoint in that file;
+- the `--online` or `--domain` results that concern it.
 
 With `--quick`, do the first three checkpoints yourself with the same checklists. Mark the other three as `skipped`.
 
@@ -79,13 +80,13 @@ If an agent fails or returns nothing useful, try once more. If it fails again, m
 
 ### 4. Get a second opinion
 
-Merge duplicates: one root cause is one finding with several locations. Then send every candidate of medium severity or higher to `head-bouncer` agents, at most six candidates each, in parallel. Give them the claim, the locations and the path of `house-rules.md`. Leave out how sure the first agent was.
+Merge duplicates: one root cause is one finding with several locations. Then send every candidate of medium severity or higher to `head-bouncer` agents, at most six candidates each, in parallel. Give them the claim, the locations and the absolute path of `.party-security/playbook/house-rules.md`. Leave out how sure the first agent was.
 
 Use their answers as they are: `confirmed`, `needs_review` or `rejected`, with their corrected severity. Do not turn a `needs_review` into `confirmed` because it sounds serious. Check low findings yourself by reading the code again.
 
 ### 5. Write it down
 
-Write `.party-security/findings.json` in the project root. The format is in `${CLAUDE_SKILL_DIR}/references/findings-format.md`. Write for the person who built the project: short sentences, no jargon without an explanation, and fix steps that name real files and functions.
+Write `.party-security/findings.json` in the project root. The format is in `.party-security/playbook/findings-format.md`. Write for the person who built the project: short sentences, no jargon without an explanation, and fix steps that name real files and functions.
 
 Then run, again exactly as written:
 
@@ -94,6 +95,8 @@ node "${CLAUDE_SKILL_DIR}/scripts/report.mjs" .
 ```
 
 The script checks every file and line you cited, masks secrets, **decides the verdict** and writes the report. If it lists problems, correct `findings.json` and run it again. Do not write the report files by hand, and do not argue with the verdict.
+
+Claude Code may ask the user to approve this command, because the permission that comes with this skill ends when the agents finish. If it is refused, do not look for a way around it. Give the user the exact command to run, and say that there is no verdict until it runs.
 
 ### 6. Tell them at the door
 
