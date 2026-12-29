@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { decide, validate } from '../skills/bouncer/scripts/lib/findings.mjs';
+import { CHECKPOINT_IDS, cli, doc, fake, finding, project, write } from './helpers.mjs';
+
+const app = { 'app.js': 'one\ntwo\n' };
+const verdict = (d) => decide(d).verdict;
+const save = (root, d) => write(root, { '.party-security/findings.json': JSON.stringify(d) });
+const read = (root, name) => readFileSync(join(root, '.party-security', name), 'utf8');
+
+test('verdict rules', () => {
+  assert.equal(verdict(doc()), 'CLEARED');
+  assert.equal(verdict(doc([finding({ severity: 'critical' })])), 'BLOCKED');
+  assert.equal(verdict(doc([finding()])), 'BLOCKED');
+  assert.equal(verdict(doc([finding({ severity: 'medium' })])), 'CONDITIONAL');
+  assert.equal(verdict(doc([finding({ severity: 'low' })])), 'CLEARED');
+  assert.equal(verdict(doc([finding({ status: 'needs_review', severity: 'critical' })])), 'CONDITIONAL');
+  assert.equal(verdict(doc([finding({ status: 'rejected' })])), 'CLEARED');
+});
+
+test('an area that was not checked can never be cleared', () => {
+  for (const status of ['partial', 'skipped']) {
+    const d = doc();
+    d.coverage[3] = { checkpoint: 'perimeter', status, notes: 'x' };
+    assert.equal(verdict(d), 'CONDITIONAL');
+  }
+});
+
+test('rejects invented files, lines and paths outside the project', (t) => {
+  const root = project(t, app);
+  const problem = (loc) => validate(doc([finding({ locations: [loc] })]), root).join();
+  assert.equal(problem({ file: 'app.js', line: 2 }), '');
+  assert.match(problem({ file: 'ghost.js', line: 1 }), /does not exist/);
+  assert.match(problem({ file: 'app.js', line: 99 }), /has 3 lines/);
+  assert.match(problem({ file: '../../etc/passwd' }), /outside the project/);
+  assert.match(problem({ file: join(root, 'app.js') }), /outside the project/);
+});
+
+test('rejects incomplete documents', (t) => {
+  const root = project(t, app);
+  assert.match(validate(doc([], { coverage: [] }), root).join(), /exactly one entry for "id-check"/);
+  assert.match(validate(doc([finding({ verification: '' })]), root).join(), /head bouncer/);
+  assert.match(validate(doc([finding({ fix: { steps: [] } })]), root).join(), /fix.steps/);
+  assert.match(validate(doc([finding(), finding()]), root).join(), /duplicate id/);
+  assert.match(validate(doc([], { coverage: CHECKPOINT_IDS.map((checkpoint) => ({ checkpoint, status: 'skipped' })) }), root).join(), /say in "notes"/);
+  assert.equal(validate(null, root).length, 1);
+});
+
+test('writes every report file, safely', (t) => {
+  const root = project(t, app);
+  const evil = '<img src=x onerror=alert(1)><script>alert(1)</script>';
+  save(root, doc([finding({ title: evil, evidence: `${evil}\n\`\`\`\n${fake.stripe}`, problem: `Uses \`${evil}\` and ${evil}` })], { project: evil }));
+  const { code, out } = cli('report.mjs', root);
+  assert.equal(code, 0, out);
+  assert.match(out, /BLOCKED/);
+
+  const page = read(root, 'report.html');
+  assert.ok(!page.includes('<img'), 'HTML must be escaped');
+  assert.equal(page.match(/<script>/g).length, 1);
+  const script = page.match(/<script>([\s\S]*)<\/script>/)[1];
+  assert.ok(page.includes(`'sha256-${createHash('sha256').update(script).digest('base64')}'`), 'CSP hash matches');
+  const outsideCode = read(root, 'report.md').replace(/^(`{3,})\n[\s\S]*?\n\1$/gm, '').replace(/`[^`]*`/g, '');
+  assert.ok(!outsideCode.includes('<img'));
+  for (const file of ['report.html', 'report.md', 'FIX-PLAN.md', 'findings.json']) assert.ok(!read(root, file).includes(fake.stripe), file);
+});
+
+test('refuses to write when findings are not valid', (t) => {
+  const root = project(t, app);
+  save(root, doc([finding({ locations: [{ file: 'ghost.js' }] })]));
+  assert.equal(cli('report.mjs', root).code, 2);
+  assert.ok(!existsSync(join(root, '.party-security', 'report.html')));
+});
+
+test('does not write through a planted symlink', (t) => {
+  const root = project(t, app);
+  write(root, { 'victim.txt': 'keep me' });
+  save(root, doc());
+  try { symlinkSync(join(root, 'victim.txt'), join(root, '.party-security', 'report.html')); } catch { return t.skip('symlinks not allowed here'); }
+  assert.equal(cli('report.mjs', root).code, 0);
+  assert.equal(readFileSync(join(root, 'victim.txt'), 'utf8'), 'keep me');
+});

@@ -1,0 +1,47 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const SCRIPTS = fileURLToPath(new URL('../skills/bouncer/scripts/', import.meta.url));
+
+/** Temporary project, removed after the test. Git is slow on Windows: ask for it only when it matters. */
+export function project(t, files, { git = false } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'party-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  write(root, files);
+  if (git) { run(root, 'init', '-q', '--template=', '-b', 'main'); commit(root); }
+  return root;
+}
+export function write(root, files) {
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), text);
+  }
+}
+export const run = (root, ...args) =>
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+export const commit = (root) => { run(root, 'add', '-A'); run(root, 'commit', '-qm', 'x', '--allow-empty'); };
+export const cli = (script, ...args) => {
+  const r = spawnSync(process.execPath, [join(SCRIPTS, script), ...args], { encoding: 'utf8' });
+  return { code: r.status, out: r.stdout + r.stderr };
+};
+
+// Built at runtime so this repository never contains something that looks like a key.
+export const fake = {
+  aws: 'AKIA' + 'Q7'.repeat(8),
+  stripe: ['sk', 'live', 'a1B2c3D4'.repeat(3)].join('_'),
+  jwt: (role) => [{ alg: 'HS256', typ: 'JWT' }, { role, iss: 'supabase' }].map((p) => Buffer.from(JSON.stringify(p)).toString('base64url')).join('.') + '.' + 'c2lnbmF0dXJl',
+};
+
+export const CHECKPOINT_IDS = ['id-check', 'pat-down', 'bag-check', 'perimeter', 'guest-list', 'floor-patrol'];
+export const finding = (extra = {}) => ({
+  id: 'PS-1', title: 'Any user can read any invoice', status: 'confirmed', severity: 'high', checkpoint: 'id-check',
+  locations: [{ file: 'app.js', line: 1 }], evidence: 'find(id)', problem: 'No owner check.', attack: 'Change the id.', impact: 'All invoices.',
+  fix: { steps: ['Check the owner.'], verify: 'Expect 404.' }, verification: 'Read the router.', ...extra,
+});
+export const doc = (findings = [], extra = {}) => ({
+  project: 'demo', scope: 'full project', summary: 'A demo.',
+  coverage: CHECKPOINT_IDS.map((checkpoint) => ({ checkpoint, status: 'checked', notes: '' })), findings, ...extra,
+});
