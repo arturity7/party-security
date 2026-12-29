@@ -1,0 +1,13 @@
+{
+  "name": "party-security",
+  "owner": { "name": "arturity7", "url": "https://github.com/arturity7" },
+  "description": "A bouncer for your codebase.",
+  "plugins": [
+    {
+      "name": "party-security",
+      "source": "./",
+      "description": "Read-only security review with a verdict at the door and a fix plan for your Claude.",
+      "category": "security"
+    }
+  ]
+}
