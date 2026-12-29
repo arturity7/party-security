@@ -5,12 +5,13 @@
 //   node door-scan.mjs [root] [--diff <base>] [--prepare | --out <file>] [--fail-on critical|high|medium]
 //
 // --prepare writes <root>/.party-security/leads.json and puts a copy of the
-// checklists next to it. Agents may only read inside the project, so that is
+// checklists next to it. An old findings.json is removed. Agents may only read inside the project, so that is
 // where the checklists have to be. --out also only accepts a .party-security folder.
 //
 // Exit codes: 0 done, 1 --fail-on threshold reached, 2 usage or runtime error.
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPORT_DIR, safeWrite } from './lib/output.mjs';
@@ -33,13 +34,16 @@ function main(argv) {
 
   const root = resolve(opts.root);
   if (!statSync(root).isDirectory()) throw new Error(`Not a directory: ${root}`);
-  const result = scan(root, { diffBase: opts.diff });
+  // report.mjs only accepts findings that carry this id, so an old or planted file does not count.
+  const result = { run_id: randomUUID(), ...scan(root, { diffBase: opts.diff }) };
   if (opts.prepare) opts.out = join(root, REPORT_DIR, 'leads.json');
   if (opts.out) {
     safeWrite(opts.out, `${JSON.stringify(result, null, 2)}\n`);
   }
 
   if (opts.prepare) {
+    // From an older review, or shipped by the project. The new review writes its own.
+    rmSync(join(root, REPORT_DIR, 'findings.json'), { force: true });
     const references = fileURLToPath(new URL('../references/', import.meta.url));
     for (const name of readdirSync(references)) safeWrite(join(root, REPORT_DIR, 'playbook', name), readFileSync(join(references, name), 'utf8'));
     say(`Checklists: ${join(root, REPORT_DIR, 'playbook')}`);

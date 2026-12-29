@@ -44,7 +44,7 @@ export const finding = (extra = {}) => ({
   fix: { steps: ['Check the owner.'], verify: 'Expect 404.' }, verification: 'Read the router.', ...extra,
 });
 export const doc = (findings = [], extra = {}) => ({
-  project: 'demo', scope: 'full project', summary: 'A demo.',
+  run_id: 'this-run',   project: 'demo', scope: 'full project', summary: 'A demo.',
   coverage: CHECKPOINT_IDS.map((checkpoint) => ({ checkpoint, status: 'checked', notes: '' })), findings, ...extra,
 });
 
@@ -68,3 +68,9 @@ export function survives(t, configure, review) {
   review(root);
   assert.ok(!ran());
 }
+
+/** What a review leaves in .party-security before report.mjs runs. */
+export const save = (root, d, scan = {}) => write(root, {
+  '.party-security/findings.json': JSON.stringify(d),
+  '.party-security/leads.json': JSON.stringify({ run_id: 'this-run', scope: 'full project', leads: [], ...scan }),
+});

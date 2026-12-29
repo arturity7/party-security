@@ -32,6 +32,7 @@ On macOS and Linux, also run `chmod +x .git/hooks/pre-push`.
 | `BLOCKED` | Push stops |
 | No review, or the code changed since the review | Push stops |
 | The review included uncommitted changes | Push stops. Commit and review again |
+| The review used `--diff` | Push stops, because older problems were not looked at. With `--allow-diff` the verdict counts |
 
 `git push --no-verify` skips every hook. The gate is there to remind you, not to lock you out.
 

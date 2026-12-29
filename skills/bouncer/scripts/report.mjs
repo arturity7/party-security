@@ -3,11 +3,11 @@
 //
 //   node report.mjs [root]
 //
-// Reads  <root>/.party-security/findings.json
+// Reads  <root>/.party-security/findings.json and leads.json, from the same review.
 // Writes report.html, report.md, FIX-PLAN.md and verdict.json next to it.
 // Exit codes: 0 written (whatever the verdict), 2 findings.json has problems.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { decide, unansweredLeads, validate } from './lib/findings.mjs';
 import { REPORT_DIR, safeWrite } from './lib/output.mjs';
@@ -15,6 +15,14 @@ import { card, fixPlan, html, markdown } from './lib/render.mjs';
 import { snapshot } from './lib/repo.mjs';
 import { redact } from './lib/secrets.mjs';
 import { complain, printable, say } from './lib/text.mjs';
+
+function load(dir, name, hint) {
+  try {
+    return JSON.parse(readFileSync(join(dir, name), 'utf8'));
+  } catch (error) {
+    throw new Error(error.code === 'ENOENT' ? `${name} is missing. ${hint}` : `${name} cannot be read: ${error.message}`);
+  }
+}
 
 const redactAll = (value) => {
   if (typeof value === 'string') return redact(value);
@@ -26,16 +34,18 @@ const redactAll = (value) => {
 try {
   const root = resolve(process.argv[2] ?? '.');
   const dir = join(root, REPORT_DIR);
-  const input = JSON.parse(readFileSync(join(dir, 'findings.json'), 'utf8'));
+  const scan = load(dir, 'leads.json', 'Run door-scan.mjs with --prepare first.');
+  const input = load(dir, 'findings.json', 'Write the findings of this review first.');
   const errors = validate(input, root);
-  const leads = join(dir, 'leads.json');
-  if (!errors.length && existsSync(leads)) errors.push(...unansweredLeads(input, JSON.parse(readFileSync(leads, 'utf8'))));
+  if (!scan.run_id || input?.run_id !== scan.run_id) errors.unshift('"run_id" is not the one in leads.json. Copy it only if these findings come from this review.');
+  if (!errors.length) errors.push(...unansweredLeads(input, scan));
   if (errors.length) throw new Error(`findings.json has ${errors.length} problem(s):\n${errors.map((e) => `  - ${printable(e)}`).join('\n')}`);
 
   const doc = redactAll(input);
   // The first write makes the folder ignore itself, so do it before looking at git status.
   safeWrite(join(dir, 'findings.json'), `${JSON.stringify(doc, null, 2)}\n`);
-  const meta = { ...decide(doc), ...snapshot(root), generated_at: new Date().toISOString() };
+  // The scan knows what was looked at; "scope" in findings.json is free text.
+  const meta = { ...decide(doc), scope: scan.scope, ...snapshot(root), generated_at: new Date().toISOString() };
   safeWrite(join(dir, 'report.html'), html(doc, meta));
   safeWrite(join(dir, 'report.md'), markdown(doc, meta));
   safeWrite(join(dir, 'FIX-PLAN.md'), fixPlan(doc, meta));

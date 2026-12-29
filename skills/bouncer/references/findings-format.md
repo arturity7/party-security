@@ -4,6 +4,7 @@
 
 ```json
 {
+  "run_id": "3f0c6a52-7f0e-4f53-9f0b-2d8f5a1c9e77",
   "project": "leaky-lounge",
   "scope": "full project",
   "summary": "Two or three plain sentences: what this project is and what state its security is in.",
@@ -42,6 +43,7 @@
 }
 ```
 
+- `run_id`: copy it from `leads.json`. It ties the findings to this review.
 - `coverage`: all six checkpoints, once each. Status: `checked`, `partial`, `skipped` or `not_applicable`. `notes` is required unless the status is `checked`.
 - `checked` means that everything visible in the project was reviewed. Put what the project cannot show, such as host settings, in `notes`.
 - `guest-list` is `partial` when the project has dependencies and no scanner looked them up. That is the normal result without `--online`.

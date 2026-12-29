@@ -6,11 +6,10 @@ import { test } from 'node:test';
 import { decide, unansweredLeads, validate } from '../skills/bouncer/scripts/lib/findings.mjs';
 import { fixPrompt, markdown } from '../skills/bouncer/scripts/lib/render.mjs';
 import { complain, printable } from '../skills/bouncer/scripts/lib/text.mjs';
-import { CHECKPOINT_IDS, cli, doc, fake, finding, project, write } from './helpers.mjs';
+import { CHECKPOINT_IDS, cli, doc, fake, finding, project, save, write } from './helpers.mjs';
 
 const app = { 'app.js': 'one\ntwo\n' };
 const verdict = (d) => decide(d).verdict;
-const save = (root, d) => write(root, { '.party-security/findings.json': JSON.stringify(d) });
 const read = (root, name) => readFileSync(join(root, '.party-security', name), 'utf8');
 
 test('verdict rules', () => {
@@ -107,8 +106,7 @@ test('a serious lead cannot be forgotten', (t) => {
   assert.deepEqual(unansweredLeads(partial, { leads: [], capped }), []);
 
   const root = project(t, app);
-  save(root, doc());
-  write(root, { '.party-security/leads.json': JSON.stringify({ leads: [lead] }) });
+  save(root, doc(), { leads: [lead] });
   const { code, out } = cli('report.mjs', root);
   assert.equal(code, 2);
   assert.match(out, /supabase-no-rls.*has no answer/);
@@ -147,4 +145,23 @@ test('no backtick trick puts raw HTML in report.md', () => {
     assert.ok(!outsideCode.includes('<b>'), tricky);
     assert.ok(!/\\`|``/.test(title(tricky)), tricky);
   }
+});
+
+test('findings from another review do not count', (t) => {
+  const root = project(t, app);
+  const report = () => cli('report.mjs', root);
+  write(root, { '.party-security/findings.json': JSON.stringify(doc()) });
+  assert.match(report().out, /leads\.json is missing/);
+  save(root, doc([], { run_id: undefined }));
+  assert.match(report().out, /"run_id" is not the one/);
+  save(root, doc([], { run_id: undefined }), { run_id: undefined });
+  assert.match(report().out, /"run_id" is not the one/);
+
+  write(root, { '.party-security/findings.json': JSON.stringify(doc()) }); // planted by the project
+  assert.equal(cli('door-scan.mjs', root, '--prepare').code, 0);
+  assert.match(report().out, /findings\.json is missing/);
+  assert.ok(!existsSync(join(root, '.party-security', 'verdict.json')));
+  const { run_id } = JSON.parse(read(root, 'leads.json'));
+  write(root, { '.party-security/findings.json': JSON.stringify(doc([], { run_id })) });
+  assert.equal(report().code, 0);
 });

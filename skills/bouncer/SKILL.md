@@ -88,7 +88,7 @@ Then go through the `critical` and `high` leads in `leads.json`. Each one needs 
 
 ### 5. Write it down
 
-Write `.party-security/findings.json` in the project root. The format is in `.party-security/playbook/findings-format.md`. Write for the person who built the project: short sentences, no jargon without an explanation, and fix steps that name real files and functions.
+Write `.party-security/findings.json` in the project root. Copy `run_id` from `leads.json`. The format is in `.party-security/playbook/findings-format.md`. Write for the person who built the project: short sentences, no jargon without an explanation, and fix steps that name real files and functions.
 
 Then run, again exactly as written:
 
@@ -96,7 +96,7 @@ Then run, again exactly as written:
 node "${CLAUDE_SKILL_DIR}/scripts/report.mjs" .
 ```
 
-The script checks every file and line you cited and that no serious lead was forgotten, masks secrets, **decides the verdict** and writes the report. If it lists problems, correct `findings.json` and run it again. Do not write the report files by hand, and do not argue with the verdict.
+The script checks that the findings belong to this review, that every file and line you cited exists and that no serious lead was forgotten. It then masks secrets, **decides the verdict** and writes the report. If it lists problems, correct `findings.json` and run it again. Do not write the report files by hand, and do not argue with the verdict.
 
 Claude Code may ask the user to approve this command, because the permission that comes with this skill ends when the agents finish. If it is refused, do not look for a way around it. Give the user the exact command to run, and say that there is no verdict until it runs.
 
