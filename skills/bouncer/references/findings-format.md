@@ -11,7 +11,7 @@
     { "checkpoint": "id-check", "status": "checked", "notes": "14 routes and 3 server actions" },
     { "checkpoint": "pat-down", "status": "checked", "notes": "" },
     { "checkpoint": "bag-check", "status": "checked", "notes": "" },
-    { "checkpoint": "perimeter", "status": "partial", "notes": "Host settings are not in the repository" },
+    { "checkpoint": "perimeter", "status": "checked", "notes": "Host and CDN settings are not in the repository" },
     { "checkpoint": "guest-list", "status": "partial", "notes": "Known vulnerabilities were not looked up (run with --online)" },
     { "checkpoint": "floor-patrol", "status": "checked", "notes": "" }
   ],
@@ -43,6 +43,8 @@
 ```
 
 - `coverage`: all six checkpoints, once each. Status: `checked`, `partial`, `skipped` or `not_applicable`. `notes` is required unless the status is `checked`.
+- `checked` means that everything visible in the project was reviewed. Put what the project cannot show, such as host settings, in `notes`.
+- `guest-list` is `partial` when the project has dependencies and no scanner looked them up. That is the normal result without `--online`.
 - `status`: `confirmed`, `needs_review` or `rejected`. A rejected finding only needs `id`, `title`, `status`, `checkpoint` and `verification`.
 - `severity`: `critical`, `high`, `medium` or `low`.
 - `line`: a whole number, or leave it out when the problem is the whole file. A file that no longer exists cannot be a location: for a secret in git history, point to `.gitignore` or another file that needs to change, and name the old path in `problem`.

@@ -117,7 +117,7 @@ h1{font-size:clamp(58px,14vw,136px);margin:0}
 .headline{font-size:22px;margin:12px 0 0;font-weight:600}.headline span{font-weight:400;color:#c3c9cf}
 .tape{height:26px;background:linear-gradient(#ffd21f 0 6px,#cdd3d8 6px 20px,#ffd21f 20px)}
 .BLOCKED h1{color:#ff5a62}.CONDITIONAL h1{color:#ffd21f}.CLEARED h1{color:#63d793}
-main{padding-top:30px;padding-bottom:60px}
+main.wrap{padding-top:34px;padding-bottom:60px}
 .summary{font-size:19px;max-width:66ch;margin:0 0 22px}
 dl.facts{display:flex;flex-wrap:wrap;gap:8px 32px;margin:0 0 34px;font-size:14px}
 dl.facts dt{color:var(--soft)}dl.facts dd{margin:0;font-weight:600;overflow-wrap:anywhere}
@@ -125,7 +125,7 @@ h2{font-size:30px;margin:44px 0 14px}
 table{width:100%;border-collapse:collapse;background:var(--card);font-size:15px}
 th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:top}
 th small{display:block;font-weight:400;color:var(--soft)}
-.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:6px}.scroll tr:last-child>*{border-bottom:0}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:6px}.scroll tbody tr:last-child>*{border-bottom:0}
 .st{font-weight:600;white-space:nowrap}.st.checked{color:var(--ok)}.st.partial,.st.skipped{color:var(--medium)}.st.not_applicable{color:var(--soft)}
 article{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:20px 22px;margin:0 0 16px}
 article h3{margin:4px 0 8px;font-size:20px;line-height:1.3;text-wrap:balance}
