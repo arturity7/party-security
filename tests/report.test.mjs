@@ -87,29 +87,57 @@ test('does not write through a planted symlink', (t) => {
 test('a serious lead cannot be forgotten', (t) => {
   const lead = { rule: 'supabase-no-rls', checkpoint: 'id-check', severity: 'high', file: 'app.js', line: 2 };
   const open = (d, l = lead) => unansweredLeads(d, { leads: [l] }).length;
+  const answer = (extra = {}) => doc([finding({ leads: [lead.rule], ...extra })]);
   assert.equal(open(doc()), 1);
-  assert.equal(open(doc([finding()])), 0);
-  assert.equal(open(doc([finding({ status: 'rejected' })])), 0);
-  assert.equal(open(doc([finding()]), { ...lead, line: 40 }), 1, 'another place in the same file');
+  assert.equal(open(answer()), 0);
+  assert.equal(open(answer({ status: 'rejected' })), 0);
+  assert.equal(open(answer({ leads: undefined })), 1, 'a note about something else nearby');
+  assert.equal(open(answer({ leads: ['weak-hash'] })), 1);
+  assert.equal(open(answer(), { ...lead, line: 40 }), 1, 'another place in the same file');
   assert.equal(open(doc(), { ...lead, severity: 'medium' }), 0);
   assert.equal(open(doc(), { ...lead, likely_not_production: true }), 0);
-  assert.equal(open(doc([finding({ locations: [{ file: 'app.js' }] })])), 1, 'no line, so it does not say which place');
+  assert.equal(open(answer({ locations: [{ file: 'app.js' }] })), 1, 'no line, so it does not say which place');
   const gone = { ...lead, file: 'old/.env', line: null };
-  assert.equal(open(doc([finding({ problem: 'old/.env is in history' })]), gone), 0);
-  assert.equal(open(doc([finding({ problem: 'Remove `old/.env`.' })]), gone), 0);
-  for (const other of ['old/.env.local', 'very/old/.env', 'old/.env-backup']) assert.equal(open(doc([finding({ problem: `${other} is in history` })]), gone), 1, other);
-
-  const capped = [{ rule: 'x', checkpoint: 'pat-down', shown: 25, total: 90, serious_not_shown: 65 }];
-  const partial = doc();
-  partial.coverage[1] = { checkpoint: 'pat-down', status: 'partial', notes: 'Too many to look at.' };
-  assert.match(unansweredLeads(doc(), { leads: [], capped }).join(), /90 times.*"partial"/);
-  assert.deepEqual(unansweredLeads(partial, { leads: [], capped }), []);
+  assert.equal(open(answer({ problem: 'old/.env is in history' }), gone), 0);
+  assert.equal(open(answer({ problem: 'Remove `old/.env`.' }), gone), 0);
+  for (const other of ['old/.env.local', 'very/old/.env', 'old/.env-backup']) assert.equal(open(answer({ problem: `${other} is in history` }), gone), 1, other);
 
   const root = project(t, app);
   save(root, doc(), { leads: [lead] });
   const { code, out } = cli('report.mjs', root);
   assert.equal(code, 2);
   assert.match(out, /supabase-no-rls.*has no answer/);
+});
+
+const covered = (id, status) => {
+  const d = doc();
+  d.coverage.find((c) => c.checkpoint === id).status = status;
+  d.coverage.find((c) => c.checkpoint === id).notes = 'x';
+  return d;
+};
+
+test('a list that was cut makes the checkpoint partial', () => {
+  const scan = { leads: [], capped: [{ rule: 'x', checkpoint: 'pat-down', shown: 25, total: 90, serious_not_shown: 65 }] };
+  assert.match(unansweredLeads(doc(), scan).join(), /90 times.*"partial"/);
+  assert.deepEqual(unansweredLeads(covered('pat-down', 'partial'), scan), []);
+});
+
+test('a file that was not scanned needs somebody to look at it', () => {
+  const scan = { leads: [], not_scanned: [{ file: 'src/big.js', reason: 'larger than 1.5 MB' }] };
+  assert.match(unansweredLeads(doc(), scan).join(), /did not read src\/big\.js/);
+  assert.deepEqual(unansweredLeads(doc([finding({ status: 'rejected', locations: [{ file: 'src/big.js' }] })]), scan), []);
+  assert.deepEqual(unansweredLeads(covered('bag-check', 'partial'), scan), []);
+  assert.deepEqual(unansweredLeads(doc(), { leads: [], not_scanned: [{ ...scan.not_scanned[0], likely_not_production: true }] }), []);
+});
+
+test('"not applicable" is no way around a check', (t) => {
+  const root = project(t, app);
+  for (const id of ['bag-check', 'floor-patrol']) assert.match(validate(covered(id, 'not_applicable'), root).join(), /applies to every project/);
+  const d = covered('id-check', 'not_applicable');
+  assert.deepEqual(validate(d, root), []);
+  assert.deepEqual(decide(d), { verdict: 'CLEARED', reasons: ['marked as not applicable: ID Check'] });
+  const lead = { rule: 'jwt-decode', checkpoint: 'id-check', severity: 'medium', file: 'app.js', line: 1 };
+  assert.match(unansweredLeads(d, { leads: [lead] }).join(), /"not_applicable", but the door scan has a lead/);
 });
 
 // Windows does not allow these names, so the functions are tested directly.

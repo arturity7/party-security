@@ -17,11 +17,12 @@ export const CHECKPOINTS = {
 export const SEVERITIES = ['critical', 'high', 'medium', 'low'];
 const STATUSES = ['confirmed', 'needs_review', 'rejected'];
 const COVERAGE = ['checked', 'partial', 'skipped', 'not_applicable'];
+const ALWAYS_APPLY = ['bag-check', 'floor-patrol']; // any project can leak a key or have a bug
 
 export const VERDICTS = {
   BLOCKED: { headline: 'Not tonight.', meaning: 'At least one confirmed critical or high problem. Fix it before you ship.' },
   CONDITIONAL: { headline: 'Wait by the rope.', meaning: 'Nothing confirmed that stops you at the door, but some points are open.' },
-  CLEARED: { headline: 'Come on in.', meaning: 'Every checkpoint was checked and nothing serious was found.' },
+  CLEARED: { headline: 'Come on in.', meaning: 'Every checkpoint that applies was checked and nothing serious was found.' },
 };
 
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
@@ -57,6 +58,7 @@ export function validate(doc, root) {
     if (rows.length !== 1) errors.push(`coverage needs exactly one entry for "${id}" (found ${rows.length}).`);
     else if (!COVERAGE.includes(rows[0].status)) errors.push(`coverage "${id}": status must be ${COVERAGE.join(', ')}.`);
     else if (rows[0].status !== 'checked' && !isText(rows[0].notes)) errors.push(`coverage "${id}": say in "notes" why it is ${rows[0].status}.`);
+    else if (rows[0].status === 'not_applicable' && ALWAYS_APPLY.includes(id)) errors.push(`coverage "${id}": this checkpoint applies to every project. Use checked, partial or skipped.`);
   }
 
   if (!Array.isArray(doc.findings)) return [...errors, '"findings" must be a list (it can be empty).'];
@@ -71,6 +73,7 @@ export function validate(doc, root) {
     if (!STATUSES.includes(f.status)) errors.push(`${tag}: status must be ${STATUSES.join(', ')}.`);
     if (!(f.checkpoint in CHECKPOINTS)) errors.push(`${tag}: unknown checkpoint "${f.checkpoint}".`);
     if (!isText(f.verification)) errors.push(`${tag}: "verification" is missing. Say what the head bouncer checked.`);
+    if (f.leads !== undefined && !(Array.isArray(f.leads) && f.leads.every(isText))) errors.push(`${tag}: "leads" must be a list of rule names from leads.json.`);
     if (f.status === 'rejected') return;
 
     if (!SEVERITIES.includes(f.severity)) errors.push(`${tag}: severity must be ${SEVERITIES.join(', ')}.`);
@@ -97,21 +100,31 @@ function namesPath(text, path) {
 /**
  * Every serious lead needs an answer: a finding, or a rejected entry that says
  * why it is harmless. Otherwise the model could forget one without anyone noticing.
- * Takes the whole result of the door scan.
+ * The entry has to name the rule: a note about something else on the next line is
+ * not an answer. Takes the whole result of the door scan.
  */
-export function unansweredLeads(doc, { leads, capped = [] }) {
+export function unansweredLeads(doc, { leads, capped = [], not_scanned: notScanned = [] }) {
   const status = Object.fromEntries(doc.coverage.map((c) => [c.checkpoint, c.status]));
-  const answers = (f, lead) =>
+  const answers = (f, lead) => (f.leads ?? []).includes(lead.rule) && (
     (f.locations ?? []).some((l) => l.file === lead.file && (!lead.line || (l.line && Math.abs(l.line - lead.line) <= 3))) ||
-    (!lead.line && namesPath(allText(f), lead.file)); // a file that only exists in git history cannot be a location
+    (!lead.line && namesPath(allText(f), lead.file))); // a file that only exists in git history cannot be a location
   const open = leads
     .filter((l) => isSerious(l) && status[l.checkpoint] !== 'skipped')
     .filter((l) => !doc.findings.some((f) => answers(f, l)))
-    .map((l) => `lead "${l.rule}" at ${l.file}${l.line ? `:${l.line}` : ''} has no answer. Add this file${l.line ? ' and line' : ''} to a finding, or add a rejected finding with this location that says why it is harmless.`);
+    .map((l) => `lead "${l.rule}" at ${l.file}${l.line ? `:${l.line}` : ''} has no answer. Add this file${l.line ? ' and line' : ''} to a finding and "${l.rule}" to its "leads", or add a rejected finding with both that says why it is harmless.`);
   const tooMany = capped
     .filter((c) => c.serious_not_shown > 0 && !['partial', 'skipped'].includes(status[c.checkpoint]))
     .map((c) => `the door scan found "${c.rule}" ${c.total} times and lists only ${c.shown}. Set the coverage of "${c.checkpoint}" to "partial" and say so in "notes".`);
-  return [...open, ...tooMany];
+  const notHere = Object.keys(CHECKPOINTS)
+    .filter((id) => status[id] === 'not_applicable')
+    .map((id) => leads.find((l) => l.checkpoint === id && !l.likely_not_production))
+    .filter(Boolean)
+    .map((l) => `coverage "${l.checkpoint}" is "not_applicable", but the door scan has a lead for it: "${l.rule}" at ${l.file}. Check it and use another status.`);
+  // A file that nobody scanned could hide anything, so somebody has to look at it.
+  const unseen = ['partial', 'skipped'].includes(status['bag-check']) ? [] : notScanned
+    .filter((n) => !n.likely_not_production && !doc.findings.some((f) => (f.locations ?? []).some((l) => l.file === n.file)))
+    .map((n) => `the door scan did not read ${n.file} (${n.reason}). Look at it and add a finding or a rejected finding with this file, or set the coverage of "bag-check" to "partial" and name the file in "notes".`);
+  return [...open, ...tooMany, ...notHere, ...unseen];
 }
 
 export function decide(doc) {
@@ -125,6 +138,9 @@ export function decide(doc) {
     say(by('needs_review', ['critical', 'high', 'medium']), 'waiting for a human look'),
     say(doc.coverage.filter((c) => ['partial', 'skipped'].includes(c.status)).length, 'checkpoint(s) not fully checked'),
   ].some(Boolean);
+
+  const without = doc.coverage.filter((c) => c.status === 'not_applicable').map((c) => CHECKPOINTS[c.checkpoint].name);
+  if (without.length) reasons.push(`marked as not applicable: ${without.join(', ')}`);
 
   const verdict = blocked ? 'BLOCKED' : open ? 'CONDITIONAL' : 'CLEARED';
   return { verdict, reasons };

@@ -96,7 +96,7 @@ The AI does not choose the verdict. A small script does, with fixed rules:
 | --- | --- |
 | 🔴 **BLOCKED** | At least one confirmed critical or high problem |
 | 🟡 **CONDITIONAL** | A confirmed medium problem, something a person must check, or an area that was not fully checked |
-| 🟢 **CLEARED** | Every checkpoint was checked and nothing serious was found |
+| 🟢 **CLEARED** | Every checkpoint that applies was checked and nothing serious was found |
 
 Dependencies are only looked up with `--online`. Without it, a project that has dependencies gets CONDITIONAL at best, because that part was not checked.
 

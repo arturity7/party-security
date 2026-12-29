@@ -60,6 +60,8 @@ test('says when a rule was capped or a file was too big', (t) => {
   const result = scan(root);
   assert.deepEqual(result.capped, [{ rule: 'dynamic-code', checkpoint: 'pat-down', shown: 25, total: 40, serious_not_shown: 15 }]);
   assert.equal(result.not_scanned[0].file, 'big.js');
+  const hidden = scan(project(t, { 'a.js': '// \0\neval(x)', 'a.unknown': 'x\0', 'package-lock.json': ' '.repeat(1_600_000), 'docs/b.sql': '\0' })).not_scanned;
+  assert.deepEqual(hidden.map((n) => [n.file, Boolean(n.likely_not_production)]).sort(), [['a.js', false], ['docs/b.sql', true]]);
 });
 
 test('finishes quickly on a hostile line', (t) => {

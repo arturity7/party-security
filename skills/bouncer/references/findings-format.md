@@ -23,6 +23,7 @@
       "status": "confirmed",
       "severity": "high",
       "checkpoint": "id-check",
+      "leads": [],
       "owasp": "A01:2025 Broken Access Control",
       "cwe": "CWE-639",
       "locations": [{ "file": "src/routes/invoices.js", "line": 22 }],
@@ -44,12 +45,13 @@
 ```
 
 - `run_id`: copy it from `leads.json`. It ties the findings to this review.
-- `coverage`: all six checkpoints, once each. Status: `checked`, `partial`, `skipped` or `not_applicable`. `notes` is required unless the status is `checked`.
+- `coverage`: all six checkpoints, once each. Status: `checked`, `partial`, `skipped` or `not_applicable`. `notes` is required unless the status is `checked`. `not_applicable` means that the project has nothing of the kind, for example no login for `id-check`. It is refused for `bag-check` and `floor-patrol`, and when the door scan has a lead for that checkpoint.
 - `checked` means that everything visible in the project was reviewed. Put what the project cannot show, such as host settings, in `notes`.
 - `guest-list` is `partial` when the project has dependencies and no scanner looked them up. That is the normal result without `--online`.
-- `status`: `confirmed`, `needs_review` or `rejected`. A rejected finding only needs `id`, `title`, `status`, `checkpoint` and `verification`, plus `locations` when it answers a lead.
-- Every `critical` or `high` lead in `leads.json` needs an answer, within three lines of the place it names: a finding, or a rejected finding that says why it is harmless. A location without a line does not answer a lead that has one. Leads marked `likely_not_production` are exempt.
+- `status`: `confirmed`, `needs_review` or `rejected`. A rejected finding only needs `id`, `title`, `status`, `checkpoint` and `verification`, plus `locations` and `leads` when it answers a lead.
+- Every `critical` or `high` lead in `leads.json` needs an answer, within three lines of the place it names: a finding, or a rejected finding that says why it is harmless. Put the `rule` of every lead it answers in `leads`, for example `"leads": ["sql-string-building"]`. A location without a line does not answer a lead that has one. Leads marked `likely_not_production` are exempt.
 - When `capped` in `leads.json` has a rule with `serious_not_shown` above 0, its checkpoint is `partial`: nobody saw the full list.
+- Every file in `not_scanned` needs a finding or a rejected finding with that file as location, or `bag-check` is `partial`. Leave out the ones marked `likely_not_production`.
 - `severity`: `critical`, `high`, `medium` or `low`.
 - `line`: a whole number, or leave it out when the problem is the whole file. A file that no longer exists cannot be a location: for a secret in git history, point to `.gitignore` or another file that needs to change, and name the old path in `problem`.
 - `evidence`: optional. Mask secrets.
@@ -63,4 +65,4 @@ The script decides, not you:
 | --- | --- |
 | `BLOCKED` | A confirmed `critical` or `high` |
 | `CONDITIONAL` | A confirmed `medium`, a `needs_review` of medium or higher, or a checkpoint that is `partial` or `skipped` |
-| `CLEARED` | None of these |
+| `CLEARED` | None of these. Checkpoints that are `not_applicable` are listed next to the verdict |

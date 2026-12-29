@@ -84,7 +84,7 @@ Merge duplicates: one root cause is one finding with several locations. Then sen
 
 Use their answers as they are: `confirmed`, `needs_review` or `rejected`, with their corrected severity. Do not turn a `needs_review` into `confirmed` because it sounds serious. Check low findings yourself by reading the code again.
 
-Then go through the `critical` and `high` leads in `leads.json`. Each one needs an answer: a finding, or a rejected entry that says why it is harmless. The report script checks this.
+Then go through the `critical` and `high` leads in `leads.json`. Each one needs an answer: a finding, or a rejected entry that says why it is harmless. Name the lead's `rule` in the `leads` field of that entry. Also look at every file in `not_scanned`. The report script checks both.
 
 ### 5. Write it down
 

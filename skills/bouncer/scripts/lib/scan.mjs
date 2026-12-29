@@ -15,6 +15,8 @@ const JS = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/i;
 const PY = /\.py$/i;
 const CODE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|php|go|java|kt|cs|rs|ex|exs)$/i;
 const BINARY = /\.(?:png|jpe?g|gif|webp|avif|ico|icns|pdf|zip|gz|tgz|br|7z|rar|jar|woff2?|ttf|otf|eot|mp[34]|mov|webm|wav|wasm|exe|dll|so|dylib|bin|class|pyc|lockb)$/i;
+// A text file with a zero byte is odd: some editors and tools then treat it as binary and skip it.
+const TEXT = /(?:^|\/)\.env[\w.-]*$|\.(?:sql|json|ya?ml|toml|html?|sh|tf|rules)$/i;
 const LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|uv\.lock|Pipfile\.lock|Cargo\.lock|composer\.lock|Gemfile\.lock|go\.sum)$/;
 // Plain names such as "docs" only count at the top: app/docs/page.tsx is a real page.
 const NOT_PRODUCTION = /^(?:tests?|specs?|fixtures?|examples?|mocks?|docs?)\/|(?:^|\/)__(?:tests|mocks|fixtures)__\/|\.(?:test|spec)\.\w+$|\.md$/i;
@@ -121,18 +123,21 @@ export function scan(root, { diffBase = null } = {}) {
     if (BINARY.test(file)) continue;
 
     const path = join(root, file);
+    const lock = LOCKFILE.test(file);
     let text;
     try {
-      if (statSync(path).size > MAX_BYTES) { notScanned.push({ file, reason: 'larger than 1.5 MB' }); continue; }
+      if (statSync(path).size > MAX_BYTES) { if (!lock) notScanned.push({ file, reason: 'larger than 1.5 MB', ...context(file) }); continue; }
       text = readFileSync(path, 'utf8');
     } catch {
-      notScanned.push({ file, reason: 'unreadable' });
+      notScanned.push({ file, reason: 'unreadable', ...context(file) });
       continue;
     }
-    if (text.includes('\0')) continue;
+    if (text.includes('\0')) {
+      if (CODE.test(file) || TEXT.test(file)) notScanned.push({ file, reason: 'has zero bytes, so it is not plain text', ...context(file) });
+      continue;
+    }
     if (/@supabase\/|\bsupabase\b.*\bcreateClient\b/.test(text)) usesSupabase = true;
 
-    const lock = LOCKFILE.test(file);
     text.split(/\r?\n/).forEach((content, index) => {
       const at = { file, line: index + 1 };
       if (lock) return;
