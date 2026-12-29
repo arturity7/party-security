@@ -50,6 +50,7 @@ test('report: works when the home folder cannot be written', (t) => {
   const { code, out } = cli('report.mjs', root);
   assert.equal(code, 0);
   assert.match(out, /CLEARED[\s\S]*could not write to ~\/\.party-security, so the gate will not accept/);
+  for (const name of ['report.html', 'report.md', 'verdict.json']) assert.match(readFileSync(join(root, '.party-security', name), 'utf8'), /not verified: no access/, name);
 });
 
 test('gate: a possible serious problem needs a human look first', (t) => {
