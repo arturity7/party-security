@@ -19,10 +19,18 @@ import { redact } from './lib/secrets.mjs';
 import { complain, printable, say } from './lib/text.mjs';
 
 function load(dir, name, hint) {
+  let text;
   try {
-    return JSON.parse(readFileSync(join(dir, name), 'utf8'));
+    text = readFileSync(join(dir, name), 'utf8');
   } catch (error) {
-    throw new Error(error.code === 'ENOENT' ? `${name} is missing. ${hint}` : `${name} cannot be read: ${error.message}`);
+    throw new Error(error.code === 'ENOENT' ? `${name} is missing. ${hint}` : `${name} cannot be read (${error.code}).`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    // The message of JSON.parse quotes the text, and nothing has masked the secrets in it yet.
+    const at = /at position (\d+)/.exec(error.message)?.[1];
+    throw new Error(`${name} is not valid JSON${at ? `. Look near line ${text.slice(0, Number(at)).split('\n').length}` : ''}.`);
   }
 }
 

