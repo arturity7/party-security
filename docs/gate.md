@@ -18,7 +18,7 @@ Create `.git/hooks/pre-push`:
 
 ```sh
 #!/bin/sh
-exec node tools/party-security/gate.mjs
+exec node tools/party-security/gate.mjs --pre-push
 ```
 
 On macOS and Linux, also run `chmod +x .git/hooks/pre-push`.
@@ -30,11 +30,19 @@ On macOS and Linux, also run `chmod +x .git/hooks/pre-push`.
 | `CLEARED` | Push goes through |
 | `CONDITIONAL` | Push goes through. With `--strict` it stops |
 | `BLOCKED` | Push stops |
-| No review, or the code changed since the review | Push stops |
-| The review included uncommitted changes | Push stops. Commit and review again |
+| No review, or the push has a commit that was not reviewed, on any branch | Push stops |
+| The review included uncommitted changes, or the code changed while it ran | Push stops. Commit and review again |
 | The review used `--diff` | Push stops, because older problems were not looked at. With `--allow-diff` the verdict counts |
 
-`git push --no-verify` skips every hook. The gate is there to remind you, not to lock you out.
+`git push --no-verify` skips every hook. The gate is there to remind you, not to lock you out. It works out the verdict again from the findings, but whoever can write files in your project can still fool it.
+
+## In a deploy script
+
+Call it without `--pre-push`. It then looks at the current folder: the commit must be the reviewed one, and there must be no uncommitted changes.
+
+```bash
+node tools/party-security/gate.mjs && ./deploy.sh
+```
 
 ## In CI
 

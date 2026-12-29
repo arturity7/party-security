@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ignoreReports } from '../skills/bouncer/scripts/lib/output.mjs';
+import { snapshot } from '../skills/bouncer/scripts/lib/repo.mjs';
 
 export const SCRIPTS = fileURLToPath(new URL('../skills/bouncer/scripts/', import.meta.url));
 
@@ -24,10 +26,11 @@ export function write(root, files) {
 export const run = (root, ...args) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 export const commit = (root) => { run(root, 'add', '-A'); run(root, 'commit', '-qm', 'x', '--allow-empty'); };
-export const cli = (script, ...args) => {
-  const r = spawnSync(process.execPath, [join(SCRIPTS, script), ...args], { encoding: 'utf8' });
+export const cliWith = (input, script, ...args) => {
+  const r = spawnSync(process.execPath, [join(SCRIPTS, script), ...args], { encoding: 'utf8', input });
   return { code: r.status, out: r.stdout + r.stderr };
 };
+export const cli = (...args) => cliWith('', ...args);
 
 // Built at runtime so this repository never contains something that looks like a key.
 export const fake = {
@@ -74,7 +77,10 @@ export function survives(t, configure, review) {
 }
 
 /** What a review leaves in .party-security before report.mjs runs. */
-export const save = (root, d, scan = {}) => write(root, {
-  '.party-security/findings.json': JSON.stringify(d),
-  '.party-security/leads.json': JSON.stringify({ run_id: 'this-run', scope: 'full project', leads: [], ...scan }),
-});
+export function save(root, d, scan = {}) {
+  ignoreReports(root);
+  write(root, {
+    '.party-security/findings.json': JSON.stringify(d),
+    '.party-security/leads.json': JSON.stringify({ run_id: 'this-run', ...snapshot(root), scope: 'full project', leads: [], ...scan }),
+  });
+}

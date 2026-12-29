@@ -21,7 +21,7 @@ test('gate: opens only for the reviewed commit', (t) => {
 
   write(root, { 'app.js': 'one\ntwo\nthree\n' });
   review(doc());
-  assert.match(cli('gate.mjs', root).out, /uncommitted/);
+  assert.match(cli('gate.mjs', root).out, /review included uncommitted/);
   commit(root);
   assert.match(cli('gate.mjs', root).out, /changed since/);
 });

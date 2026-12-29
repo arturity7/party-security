@@ -8,7 +8,7 @@ const active = (doc) => doc.findings.filter((f) => f.status !== 'rejected').sort
 const rejected = (doc) => doc.findings.filter((f) => f.status === 'rejected');
 const confirmedCount = (doc, severity) => doc.findings.filter((f) => f.status === 'confirmed' && f.severity === severity).length;
 const label = (f) => (f.status === 'confirmed' ? f.severity : `${f.severity}, needs review`);
-const changes = (meta) => (meta.dirty ? ' plus uncommitted changes' : meta.dirty === null ? ' (uncommitted changes: unknown)' : '');
+const changes = (meta) => (meta.changed_during_review ? ', and the code changed during the review' : meta.dirty ? ' plus uncommitted changes' : meta.dirty === null ? ' (uncommitted changes: unknown)' : '');
 const DISCLAIMER = 'A bouncer catches the common trouble, not every professional thief. This review reads code, can miss problems and can be wrong. It does not replace a penetration test.';
 
 // ---------- Markdown ----------

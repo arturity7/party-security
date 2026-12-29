@@ -15,7 +15,8 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPORT_DIR, safeWrite } from './lib/output.mjs';
+import { REPORT_DIR, ignoreReports, safeWrite } from './lib/output.mjs';
+import { snapshot } from './lib/repo.mjs';
 import { RANK, scan } from './lib/scan.mjs';
 import { complain, say } from './lib/text.mjs';
 
@@ -36,7 +37,9 @@ function main(argv) {
   const root = resolve(opts.root);
   if (!statSync(root).isDirectory()) throw new Error(`Not a directory: ${root}`);
   // report.mjs only accepts findings that carry this id, so an old or planted file does not count.
-  const result = { run_id: randomUUID(), ...scan(root, { diffBase: opts.diff }) };
+  // It also notes which code this is, because a review takes minutes and the code can move on.
+  if (opts.prepare) ignoreReports(root); // first, or the folder itself counts as an uncommitted change
+  const result = { run_id: randomUUID(), ...(opts.prepare ? snapshot(root) : {}), ...scan(root, { diffBase: opts.diff }) };
   if (opts.prepare) opts.out = join(root, REPORT_DIR, 'leads.json');
   if (opts.out) {
     safeWrite(opts.out, `${JSON.stringify(result, null, 2)}\n`);

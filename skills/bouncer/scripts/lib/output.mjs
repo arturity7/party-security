@@ -20,10 +20,12 @@ export function safeWrite(path, text) {
     if (basename(folder) === REPORT_DIR) break;
   }
   mkdirSync(dir, { recursive: true });
-  // Reports describe open holes, so the folder ignores itself in git.
-  if (basename(dir) === REPORT_DIR && basename(target) !== '.gitignore') {
-    safeWrite(join(dir, '.gitignore'), '# Security reports: keep out of git.\n*\n');
-  }
+  if (basename(dir) === REPORT_DIR && basename(target) !== '.gitignore') ignoreReports(dirname(dir));
   rmSync(target, { force: true });
   writeFileSync(target, text, { flag: 'wx' });
+}
+
+/** Reports describe open holes, so the folder ignores itself in git. */
+export function ignoreReports(root) {
+  safeWrite(join(root, REPORT_DIR, '.gitignore'), '# Security reports: keep out of git.\n*\n');
 }
