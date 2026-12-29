@@ -1,0 +1,24 @@
+name: False alarm
+description: The bouncer stopped something harmless
+labels: [false-alarm]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove keys, private code and real domain names first.
+  - type: textarea
+    id: code
+    attributes:
+      label: The code
+      description: The smallest example that triggers it.
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it safe?
+    validations: { required: true }
+  - type: input
+    id: rule
+    attributes:
+      label: Rule or checkpoint
+      placeholder: raw-html, ID Check, …

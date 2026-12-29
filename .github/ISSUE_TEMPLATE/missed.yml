@@ -1,0 +1,22 @@
+name: Someone got past the bouncer
+description: A common problem was not found
+labels: [missed]
+body:
+  - type: markdown
+    attributes:
+      value: Use a small made-up example. Never post a hole that is still open in a real product.
+  - type: textarea
+    id: code
+    attributes:
+      label: Example that should be found
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: attack
+    attributes:
+      label: How does it get abused?
+    validations: { required: true }
+  - type: input
+    id: stack
+    attributes:
+      label: Language or framework
