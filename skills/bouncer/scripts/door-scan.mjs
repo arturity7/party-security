@@ -6,7 +6,7 @@
 //
 // --prepare writes <root>/.party-security/leads.json and puts a copy of the
 // checklists next to it. Agents may only read inside the project, so that is
-// where the checklists have to be.
+// where the checklists have to be. --out also only accepts a .party-security folder.
 //
 // Exit codes: 0 done, 1 --fail-on threshold reached, 2 usage or runtime error.
 
@@ -27,6 +27,7 @@ function main(argv) {
     else if (argv[i].startsWith('-')) throw new Error(`Unknown option ${argv[i]}`);
     else opts.root = argv[i];
   }
+  if (opts.prepare && opts.out) throw new Error('--prepare already chooses the output file, so --out cannot be used with it');
   if (opts.failOn && !(opts.failOn in RANK)) throw new Error('--fail-on must be critical, high, medium or low');
 
   const root = resolve(opts.root);

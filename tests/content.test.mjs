@@ -25,6 +25,14 @@ test('the skill points to files that exist', () => {
   for (const name of playbook) assert.ok(existsSync(join(root, 'skills/bouncer/references', name)), name);
 });
 
+test('the skill pre-approves exact commands, not any argument', () => {
+  const skill = read('skills/bouncer/SKILL.md');
+  const commands = [...skill.match(/^allowed-tools: (.*)$/m)[1].matchAll(/(?:Bash|PowerShell)\(([^)]*)\)/g)].map((m) => m[1]);
+  assert.equal(commands.length, 6);
+  for (const command of commands) assert.match(command, /(?:door-scan\.mjs" \. --prepare(?: --diff \*)?|report\.mjs" \.)$/);
+  for (const [, block] of skill.matchAll(/```\n(node [^\n]*)\n```/g)) assert.ok(commands.includes(block), `not pre-approved: ${block}`);
+});
+
 test('the documented findings example is valid', (t) => {
   const example = JSON.parse(read('skills/bouncer/references/findings-format.md').match(/```json\n([\s\S]*?)\n```/)[1]);
   const dir = project(t, { 'src/routes/invoices.js': '\n'.repeat(30) });

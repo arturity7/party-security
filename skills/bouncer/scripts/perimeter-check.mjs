@@ -3,7 +3,7 @@
 // It makes the same kind of requests a browser and a mail server make. No port
 // scans, no guessing paths, no logins. Only use it on a domain you own.
 //
-//   node perimeter-check.mjs <domain> [--out <file>]
+//   node perimeter-check.mjs <domain> [--out .party-security/perimeter.json]
 
 import { lookup, resolveCaa, resolveTxt } from 'node:dns/promises';
 import { connect } from 'node:tls';

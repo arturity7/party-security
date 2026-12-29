@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { scan } from '../skills/bouncer/scripts/lib/scan.mjs';
@@ -37,4 +37,23 @@ test('command line: exit codes and output file', (t) => {
   assert.equal(cli('door-scan.mjs', root, '--fail-on', 'high').code, 1);
   assert.equal(cli('door-scan.mjs', root, '--fail-on', 'critical').code, 0);
   assert.equal(cli('door-scan.mjs', root, '--nope').code, 2);
+});
+
+test('writes only inside a .party-security folder', (t) => {
+  const root = project(t, { 'a.js': 'x', 'mine.txt': 'keep me' });
+  const mine = join(root, 'mine.txt');
+  assert.equal(cli('door-scan.mjs', root, '--out', mine).code, 2);
+  assert.equal(cli('door-scan.mjs', root, '--out', join(root, '.party-security', '..', 'mine.txt')).code, 2);
+  assert.equal(cli('door-scan.mjs', root, '--prepare', '--out', mine).code, 2);
+  assert.equal(readFileSync(mine, 'utf8'), 'keep me');
+  assert.equal(cli('door-scan.mjs', root, '--out', join(root, '.party-security', 'other.json')).code, 0);
+});
+
+test('does not write through a linked .party-security folder', (t) => {
+  const root = project(t, { 'a.js': 'x', 'elsewhere/leads.json': 'keep me' });
+  symlinkSync(join(root, 'elsewhere'), join(root, '.party-security'), 'junction'); // a junction needs no rights on Windows
+  assert.equal(cli('door-scan.mjs', root, '--prepare').code, 2);
+  assert.equal(cli('door-scan.mjs', root, '--out', join(root, '.party-security', 'deeper', 'leads.json')).code, 2);
+  assert.deepEqual(readdirSync(join(root, 'elsewhere')), ['leads.json']);
+  assert.equal(readFileSync(join(root, 'elsewhere/leads.json'), 'utf8'), 'keep me');
 });
