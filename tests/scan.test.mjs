@@ -65,7 +65,11 @@ test('says when a rule was capped or a file was too big', (t) => {
 });
 
 test('finishes quickly on a hostile line', (t) => {
-  const root = project(t, { 'a.js': `${'SELECT a FROM '.repeat(70)}\n${'password'.repeat(20_000)}\n${'a'.repeat(200_000)}://\n` });
+  const root = project(t, {
+    'a.js': `${'SELECT a FROM '.repeat(70)}\n${'password'.repeat(20_000)}\n${'a'.repeat(200_000)}://\n`,
+    'b.js': `${'{role '.repeat(160)}\n${'SECRET'.repeat(160)}\n`.repeat(300),
+    'c.sql': 'create table a(b int);\n'.repeat(60_000),
+  });
   const start = Date.now();
   scan(root);
   assert.ok(Date.now() - start < 5_000, `took ${Date.now() - start} ms`);
@@ -187,4 +191,9 @@ test('masking stays fast on a hostile text', () => {
   const start = Date.now();
   for (const piece of ['password', 'password=', 'password: ', 'a:', 'Bearer ', 'token"  ', 'x://:', 'secret || ', '://a:b', 'login a password ', '<a>', 'name: a value: ', '--a ', '-u a:', 'aA1', '-----BEGIN PRIVATE KEY-----']) redact(piece.repeat(20_000));
   assert.ok(Date.now() - start < 5_000, `took ${Date.now() - start} ms`);
+});
+
+test('finds a role taken from the request, and the right line of each table', (t) => {
+  const root = project(t, { 'a.js': 'const { email, role } = req.body;', 'supabase/migrations/1.sql': '\ncreate table a (id int);\n\ncreate table b (id int);\n' });
+  assert.deepEqual(scan(root).leads.map((l) => [l.rule, l.line]), [['role-from-visitor', 1], ['supabase-no-rls', 2], ['supabase-no-rls', 4]]);
 });

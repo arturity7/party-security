@@ -27,9 +27,9 @@ const RULES = [
   { id: 'public-env-secret', checkpoint: 'bag-check', severity: 'high', files: /./, re: /\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|PUBLIC)_\w*(?:SECRET|SERVICE_ROLE|PRIVATE|PASSWORD)\w*/, hint: 'This prefix ships the value to every browser.' },
   { id: 'weak-hash', checkpoint: 'bag-check', severity: 'medium', files: CODE, re: /createHash\(\s*["'](?:md5|sha1)["']|hashlib\.(?:md5|sha1)\(|\bmd5\(|MessageDigest\.getInstance\(\s*"(?:MD5|SHA-?1)"/i, hint: 'Fine for checksums, not for passwords or tokens.' },
   { id: 'predictable-token', checkpoint: 'bag-check', severity: 'medium', files: CODE, re: /(?:token|secret|otp|code|session|password|nonce)\w*\s*[:=][^;\n]{0,80}(?:Math\.random\(|\brandom\.(?:random|randint|choice)\()/i, hint: 'Not a cryptographic random source.' },
-  { id: 'secret-fallback', checkpoint: 'bag-check', severity: 'high', files: CODE, re: /(?:SECRET|PASSWORD|PRIVATE_KEY|API_KEY|TOKEN)\w*["'\])]*\s*(?:\|\||\?\?|,)\s*["'][^"']{3,}["']/, hint: 'If the variable is missing, a value from the source code is used.' },
+  { id: 'secret-fallback', checkpoint: 'bag-check', severity: 'high', files: CODE, re: /(?:SECRET|PASSWORD|PRIVATE_KEY|API_KEY|TOKEN)\w{0,40}["'\])]*\s*(?:\|\||\?\?|,)\s*["'][^"']{3,}["']/, hint: 'If the variable is missing, a value from the source code is used.' },
   // ID check
-  { id: 'role-from-visitor', checkpoint: 'id-check', severity: 'high', files: JS, re: /\{[^}]*\b(?:role|isAdmin|is_admin|permissions)\b[^}]*\}\s*=\s*(?:await\s+)?(?:req|request|ctx\.request)\.(?:body|json|query)\b|\breq\.(?:body|query)\.(?:role|isAdmin|is_admin|userId|user_id)\b/, hint: 'Access data taken from the request.' },
+  { id: 'role-from-visitor', checkpoint: 'id-check', severity: 'high', files: JS, re: /\{[^{}]{0,300}\b(?:role|isAdmin|is_admin|permissions)\b[^{}]{0,300}\}\s*=\s*(?:await\s+)?(?:req|request|ctx\.request)\.(?:body|json|query)\b|\breq\.(?:body|query)\.(?:role|isAdmin|is_admin|userId|user_id)\b/, hint: 'Access data taken from the request.' },
   { id: 'default-credentials', checkpoint: 'id-check', severity: 'high', files: CODE, re: /(?:password|passwd|pwd|pass)["']?\s*(?:={1,3}|:)\s*["'](?:admin|administrator|password|passw0rd|root|123456\d*|qwerty|letmein|changeme|secret|default)["']/i, hint: 'Guessable password in code.' },
   { id: 'jwt-not-verified', checkpoint: 'id-check', severity: 'high', files: CODE, re: /["']?verify_signature["']?\s*[:=]\s*False|algorithms?["']?\s*[:=]\s*\[?\s*["']none["']/i, hint: 'Token signature is not checked.' },
   { id: 'jwt-decode', checkpoint: 'id-check', severity: 'medium', files: JS, re: /\bjwt\.decode\(|\bjwtDecode\(|\bjwt_decode\(/, hint: 'Decoding is not verifying. Is it used for an access decision?' },
@@ -170,9 +170,15 @@ export function scan(root, { diffBase = null } = {}) {
 
     if (/\.sql$/i.test(file)) {
       const sql = text.replace(/--[^\n]*/g, (comment) => ' '.repeat(comment.length));
+      let line = 1;
+      let seen = 0; // count each line break once: a big file can have many tables
+      const lineAt = (index) => {
+        for (; seen < index; seen += 1) if (sql[seen] === '\n') line += 1;
+        return line;
+      };
       const name = (raw) => raw.replace(/"/g, '').toLowerCase().replace(/^public\./, '');
       for (const m of sql.matchAll(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?([\w."]+)/gi)) {
-        tables.set(tableKey(name(m[1]), file), { table: name(m[1]), file, line: sql.slice(0, m.index).split('\n').length });
+        tables.set(tableKey(name(m[1]), file), { table: name(m[1]), file, line: lineAt(m.index) });
       }
       for (const m of sql.matchAll(/\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w."]+)\s+enable\s+row\s+level\s+security/gi)) {
         protectedTables.add(tableKey(name(m[1]), file));
