@@ -9,12 +9,12 @@ The plugin folder changes with every update, so keep a copy. These scripts will 
 ```bash
 dir=$(mktemp -d) &&
 git clone -q https://github.com/arturity7/party-security.git "$dir" &&
-git -C "$dir" checkout -q fd0c6c47679c4fbd3c06c3f4146c6380b7dc9d4d &&
+git -C "$dir" checkout -q c19884549357944edbe81c1fa9b3cbf6f5c4d40e &&
 mkdir -p tools/party-security &&
 cp -r "$dir/skills/bouncer/scripts/." tools/party-security/
 ```
 
-That commit is version 0.1.4. Commit the copy to your project too. When you update it later, `git diff` shows what changed before it runs.
+That commit is version 0.2.0. Commit the copy to your project too. When you update it later, `git diff` shows what changed before it runs.
 
 ## 2. Add the hook
 
