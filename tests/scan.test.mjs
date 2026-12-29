@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { scan } from '../skills/bouncer/scripts/lib/scan.mjs';
@@ -77,7 +78,8 @@ test('demo app: the planted holes show up', () => {
 });
 
 test('mask and redact', () => {
-  assert.equal(mask('abc'), '…[masked, 3 chars]');
+  assert.equal(mask('abc'), '…[masked, under 8 chars]');
+  assert.equal(mask('hunter2299'), '…[masked, 8-15 chars]', 'no letter and no exact length of a password');
   const text = redact(`key ${fake.aws} and password: "correct-horse"`);
   assert.ok(!text.includes(fake.aws) && !text.includes('correct-horse'));
   assert.equal(redact(text), text, 'redacting twice changes nothing');
@@ -138,13 +140,21 @@ test('many harmless leads do not push out a serious one', (t) => {
 test('hides secrets in every common shape', () => {
   const pw = ['correct', 'horse', '9'].join('-');
   const word = ['correct', 'horse'].join('');
+  const keyLine = createHash('sha512').update('party').digest('base64').slice(0, 64);
   const hidden = {
     [pw]: [
       `DB_PASSWORD=${pw}`, `export SECRET_KEY=${pw}`, `GITHUB_TOKEN=${pw} npm publish`, `password: ${pw}`, `  db_password: ${pw} # main`, `password = ${pw}`,
       `Server=db;User=sa;Password=${pw};Encrypt=true`, `redis://:${pw}@cache:6379`, `Authorization: Bearer ${pw}-abcdef`, `https://api.example.com/?api_key=${pw}&page=2`,
+      `dbPass: "${pw}"`, `pwd = "${pw}"`, `Server=x;Pwd=${pw};`, `api-key: ${pw}`, `x-api-key: ${pw}`, `ENCRYPTION_KEY=${pw}`, `MASTER_KEY: ${pw}`, `auth = '${pw}'`,
+      `Error: password=${pw}`, `config["password"] = "${pw}"`, `os.getenv("DB_PASSWORD", "${pw}")`, `machine h login u password ${pw}`, `curl -u bob:${pw} https://x`, `mysql --password ${pw} db`,
+      `CREATE USER a IDENTIFIED BY '${pw}'`, `<password>${pw}</password>`, `<add key="DbPassword" value="${pw}" />`, `- name: DB_PASSWORD\n  value: ${pw}`, `The password is ${pw}`, `Authorization: Token ${pw}`,
       `const jwtSecret = process.env.JWT || "x"; const password = "${pw}"`, `JWT_SECRET || '${pw}'`, `"password": "${pw}"`,
     ],
     [word]: [`DB_PASSWORD=${word}`, `user: bob\npassword: ${word}\nhost: db`, `Server=db;Password=${word};`],
+    'cor/rect@9': ['postgres://u:cor/rect@9@h/db'],
+    bGVuZGFyeTpwYXNz: ['Authorization: Basic bGVuZGFyeTpwYXNz'],
+    lQOYBGabc123: ['-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGabc123\n-----END PGP PRIVATE KEY BLOCK-----', '-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGabc123'],
+    [keyLine]: [`a line of a key file: ${keyLine}`, keyLine],
     'my real pass 1': ["password = 'my real pass 1'"],
     test1234: ['password: "test1234"'],
     abc: ['password = "abc"'],
@@ -166,11 +176,13 @@ test('leaves code and sentences readable', () => {
     'Password: the owner picks it.', 'The token: it never expires.', 'DB_PASSWORD=${DB_PASSWORD}', 'API_KEY=<your key>', 'password: $DB_PASSWORD', 'if (password === input) return;',
     'WHERE email = $1 AND password_hash = $2', '"jsonwebtoken": "^9.0.2",', 'Leads that start with `secret:` and `file` come first.', 'It misses `DB_PASSWORD=...` in `.env`.',
     'login({ email, password: hash })', 'token: crypto.randomBytes(32)', 'const secret = process.env.SECRET;', 'Uses `verify(token, secret)` in `src/auth.js:12`.',
+    'author: Bob2', 'bypass = check1', 'Reviewed commit 053ca31c57ccb0a05c33d58cc0ca7e0be5a87f5f.', 'src/components/UserProfile2/getServerSidePropsForUserProfile.js', 'http://localhost:3000/pkg@1.2.3',
+    'docker run -u 1000:1000 app', 'The password is stored in plain text.', 'Hash the password with argon2 first.', 'run_id 3f0c6a52-7f0e-4f53-9f0b-2d8f5a1c9e77', '--auth none', 'key: value1', '["audit", "secrets", "appsec"]', "setHeader('Allow-Credentials', 'true')", 'Use `curl -u user:pass`, not this.', 'primary key = id1',
   ]) assert.equal(redact(text), text);
 });
 
 test('masking stays fast on a hostile text', () => {
   const start = Date.now();
-  for (const piece of ['password', 'password=', 'password: ', 'a:', 'Bearer ', 'token"  ', 'x://:', 'secret || ']) redact(piece.repeat(20_000));
+  for (const piece of ['password', 'password=', 'password: ', 'a:', 'Bearer ', 'token"  ', 'x://:', 'secret || ', '://a:b', 'login a password ', '<a>', 'name: a value: ', '--a ', '-u a:', 'aA1', '-----BEGIN PRIVATE KEY-----']) redact(piece.repeat(20_000));
   assert.ok(Date.now() - start < 5_000, `took ${Date.now() - start} ms`);
 });

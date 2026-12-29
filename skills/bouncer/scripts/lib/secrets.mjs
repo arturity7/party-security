@@ -16,7 +16,7 @@ export const SECRET_PATTERNS = [
   { id: 'azure-account-key', label: 'Azure storage key', re: /\bAccountKey=[A-Za-z0-9+/]{40,}={0,2}/g },
   { id: 'npm-token', label: 'npm token', re: /\bnpm_[A-Za-z0-9]{36}\b/g },
   { id: 'supabase-secret', label: 'Supabase secret key', re: /\bsb_secret_[A-Za-z0-9_-]{20,}/g },
-  { id: 'private-key', label: 'Private key', re: /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/g },
+  { id: 'private-key', label: 'Private key', re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g },
   { id: 'jwt', label: 'JSON Web Token', re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
   { id: 'bearer-token', label: 'Bearer token', severity: 'medium', re: /\bBearer\s+(?=[A-Za-z._~+/-]{0,200}\d)[A-Za-z0-9._~+/-]{16,}=*/g },
   {
@@ -36,12 +36,18 @@ const PLACEHOLDER_RE =
 
 export const isPlaceholder = (value) => PLACEHOLDER_RE.test(value) || /^(.)\1+$/.test(value);
 
-/** Keep enough to recognise the value, never enough to use it. */
-export function mask(value) {
+const size = (n) => (n < 8 ? 'under 8' : n < 16 ? '8-15' : n < 32 ? '16-31' : '32 or more');
+
+/**
+ * Says that a value was here and roughly how long it is. "keep" is only for
+ * formats that start with a public prefix, such as AKIA or ghp_. The first
+ * letters of a password are part of the secret.
+ */
+export function mask(value, keep = 0) {
   const text = String(value);
-  const keep = text.length >= 16 ? 4 : text.length >= 8 ? 2 : 0;
-  return `${text.slice(0, keep)}…[masked, ${text.length} chars]`;
+  return `${text.slice(0, keep)}…[masked, ${size(text.length)} chars]`;
 }
+export const maskToken = (value) => mask(value, 4);
 
 /** Supabase ships two JWTs: "anon" is public by design, "service_role" bypasses RLS. */
 export function jwtRole(token) {
@@ -54,48 +60,115 @@ export function jwtRole(token) {
 
 // The rules below only hide text, they never create a lead. So they may be greedy:
 // hiding a harmless word is better than printing a password.
-const NAME = String.raw`(?:password|passwd|passphrase|secret|token|api_?key|private_?key|access_?key|account_?key|credentials?)`;
-const QUOTED_RE = new RegExp(String.raw`\b([\w.-]{0,40}${NAME}\w{0,40}["']?\s{0,5}(?:[:=]|=>|\|\||\?\?)\s{0,5})(["'${'`'}])([^\s,"'${'`'}][^"'${'`'}\n]{0,499})\2`, 'gi');
-const UNQUOTED_RE = new RegExp(String.raw`(^|[^\w.-])([\w.-]{0,40}${NAME}\w{0,40})(["']?[ \t]{0,5}(?::(?![:/])|=(?![=>]))[ \t]{0,5})([^\s"'${'`'}]{1,500})`, 'gim');
+
+const SECRET_WORDS = new Set(['pass', 'pwd', 'pw', 'auth', 'passcode', 'passkey', 'credential', 'credentials', 'creds']);
+const KEY_OWNERS = new Set(['api', 'private', 'access', 'account', 'signing', 'signature', 'encryption', 'encrypt', 'master', 'client', 'service', 'shared', 'app', 'license', 'deploy', 'ssh', 'storage', 'hmac', 'jwt', 'session', 'cookie']);
+
+/** Decides by the words in a name, so dbPass, api-key and ENCRYPTION_KEY count, and author or bypass do not. */
+export function isSecretName(name) {
+  if (/password|passwd|passphrase|secret|token|apikey|connectionstring/i.test(name)) return true;
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return words.some((word, i) => SECRET_WORDS.has(word) || (word === 'key' && KEY_OWNERS.has(words[i - 1]))) || /^[A-Z0-9_]+_KEY$/.test(name);
+}
 
 /** Points to a secret kept elsewhere: ${DB_PASS}, $DB_PASS, %DB_PASS%, {{ pass }}, <your password>, process.env.X */
 const isReference = (value) => /^(?:\$\{|\$\(|\{\{|<|\$[A-Z_][A-Z0-9_]*\b|%\w+%|process\.env\b|import\.meta\b|os\.(?:environ|getenv)\b)/.test(value);
-/** SQL parameters ($2), package versions (^9.0.2) and punctuation (...) hold no secret. */
-const isHarmless = (value) => isReference(value) || /^(?:\$\d+\W*|[\^~]?\d+\.\d+\.\d+|[^A-Za-z0-9]+)$/.test(value);
+/** SQL parameters ($2), package versions (^9.0.2), punctuation (...) and words from examples hold no secret. */
+const isHarmless = (value) => isReference(value) || /^(?:true|false|none|null|undefined|string|user|pass|password)$/i.test(value) || /^(?:\$\d+\W*|[\^~]?\d+\.\d+\.\d+|[^A-Za-z0-9]+)$/.test(value);
 const isMasked = (value) => value.includes('…[masked');
+const hide = (value) => (isHarmless(value) || isMasked(value) ? value : mask(value));
 const TYPES = /^(?:string|str|text|varchar|number|int|boolean|bool|any|unknown|null|none|nil|undefined|true|false)\b/i;
 
-function maskUnquoted(match, before, key, separator, rest, offset, text) {
+// name = "value", "name": "value", name || "value"
+const QUOTED_RE = /(?<![\w.-])([\w.-]{1,80})(["']?\]?\s{0,5}(?:[:=]{1,3}|=>|\|\||\?\?|,)\s{0,5})(["'`])([^\s,"'`][^"'`\n]{0,499})\3/g;
+// name=value, name: value
+const UNQUOTED_RE = /(?<![\w.-])([\w.-]{1,80})(["']?[ \t]{0,5}(?::(?![:/])|=(?![=>]))[ \t]{0,5})([^\s"'`]{1,500})/g;
+
+/**
+ * Like replace(), but when a name is not a secret the search goes on right after
+ * the name. "Error: password=x" would otherwise be read as one harmless pair.
+ */
+function maskPairs(text, re, maskValue) {
+  let out = '';
+  let done = 0;
+  re.lastIndex = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const masked = isSecretName(m[1]) ? maskValue(m, text) : null;
+    if (masked === null) {
+      re.lastIndex = m.index + m[1].length + 1;
+      continue;
+    }
+    out += text.slice(done, m.index) + masked;
+    done = re.lastIndex;
+  }
+  return out + text.slice(done);
+}
+
+function maskQuoted([, name, separator, quote, value]) {
+  if (separator.includes(',') && !/^[A-Z0-9_]+$/.test(name)) return null; // getenv("DB_PASSWORD", "x") yes, a list of words no
+  return hide(value) === value ? null : `${name}${separator}${quote}${mask(value)}${quote}`;
+}
+
+function maskUnquoted(match, text) {
+  const [all, name, separator, rest] = match;
   // DB_PASSWORD=... is an environment file; ";Password=...;" is a connection string.
-  const environment = /^[A-Z0-9_]+$/.test(key) && separator === '=';
-  const connection = before === ';' && separator === '=';
+  const environment = /^[A-Z0-9_]+$/.test(name) && separator === '=';
+  const connection = text[match.index - 1] === ';' && separator === '=';
   const value = environment ? rest : rest.split(/[;,&]/)[0];
-  if (!value || isHarmless(value) || isMasked(rest)) return match;
+  if (!value || isHarmless(value) || isMasked(rest)) return null;
+  if (separator === ':' && /\.\w{1,6}$/.test(name) && /^\d+\W*$/.test(value)) return null; // src/auth.js:12
   if (!environment && !connection) {
-    if (TYPES.test(value)) return match;
-    const end = offset + match.length;
-    const window = Math.max(0, offset - 200); // only look nearby, or a huge line takes forever
-    const lead = `${window ? '' : '\n'}${text.slice(window, offset)}${before}`;
-    const ownLine = /\n[ \t-]*["']?$/.test(lead) && /^[ \t]*(?:#|\r?\n|$)/.test(text.slice(end, end + 200));
+    if (TYPES.test(value)) return null;
+    const end = match.index + all.length;
+    const window = Math.max(0, match.index - 200); // only look nearby, or a huge line takes forever
+    const before = `${window ? '' : '\n'}${text.slice(window, match.index)}`;
+    const ownLine = /\n[ \t-]*["']?$/.test(before) && /^[ \t]*(?:#|\r?\n|$)/.test(text.slice(end, end + 200));
     // Anywhere else a plain word or a call is code or a sentence: "password: the user's", "token = read(x)".
     const code = /^[A-Za-z_$][\w$]*(?:\?\.|[.([])/.test(value) || /^[^\d]*[({[]/.test(value);
     const word = /^\W*[A-Za-z_-]*\W*$/.test(value) && !/[!@#$%^*+~]/.test(value);
-    if (code || (word && !(ownLine && value === rest))) return match;
+    if (code || (word && !(ownLine && value === rest))) return null;
   }
-  return `${before}${key}${separator}${mask(value)}${rest.slice(value.length)}`;
+  return `${name}${separator}${mask(value)}${rest.slice(value.length)}`;
+}
+
+// Places where a secret has no "name = value" shape. The last group is the secret.
+const NAMED_ELSEWHERE = [
+  /()()(\blogin\s+\S{1,100}\s+(?:password|account)\s+)(\S{1,500})/gi, // .netrc
+  /()()(\bidentified\s+by\s+["']?)([^\s"';]{1,500})/gi, // SQL
+  /()()(\bauthorization["']?\s{0,5}[:=]\s{0,5}["'`]?(?:basic|bearer|token|digest|apikey)\s{1,5})([^\s"'`]{1,2000})/gi,
+  /()(<([\w.:-]{1,80})>\s{0,20})([^<\s][^<]{0,500})(?=<\/)/g, // <password>x</password>
+  /()(\b(?:key|name)\s{0,5}[:=]\s{0,5}["']?([\w.:-]{1,80})["']?,?\s{1,40}["']?value["']?\s{0,5}[:=]\s{0,5}["']?)([^\s"'<>]{1,500})/gi, // XML settings, Kubernetes
+  /()((?<![\w-])--?([a-z][\w-]{1,40})(?:\s{1,5}|=)["']?)([^\s"'-][^\s"']{0,500})/gi, // --password x
+];
+const USER_AND_PASSWORD_RE = /((?<![\w-])(?:-u|--user|--proxy-user)(?:\s{0,5}|=)["']?[^\s:"'`]{0,100}:)([^\s"'`]{1,500})/g; // curl -u
+const PLAIN_PASSWORD_RE = /(\b(?:password|passwd|passphrase|pwd|pass)(?:\s{1,5}(?:is|was))?\s{1,5}["'`]?)((?=[^\s"'`]*[A-Za-z!@#$%^&*])(?=[^\s"'`]*\d)[^\s"'`]{6,200})/gi; // password hunter22
+const URL_RE = /\b([a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@"'`]{0,64}:)(?!\d{1,5}\/)([^\s"'`]{1,200})@(?=[\w.[-])/gi; // the password may hold "/" and "@"
+const PRIVATE_KEY_RE = /(-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----)[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|$)/g;
+
+/** Long random text, such as a key without its name or one line of a key file. Not commit hashes or long function names. */
+const RANDOM_RE = /(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{32,}={0,2}/g;
+function looksRandom(text) {
+  if (!/[a-z]/.test(text) || !/[A-Z]/.test(text) || (text.match(/\d/g) ?? []).length < 3) return false;
+  const kind = (c) => (/[a-z]/.test(c) ? 0 : /[A-Z]/.test(c) ? 1 : /\d/.test(c) ? 2 : 3);
+  let changes = 0;
+  for (let i = 1; i < text.length; i += 1) if (kind(text[i]) !== kind(text[i - 1])) changes += 1;
+  return changes / text.length > 0.42;
 }
 
 /** Mask every credential found in free text. */
 export function redact(text) {
-  let out = String(text);
-  for (const { id, re } of SECRET_PATTERNS) {
-    if (id === 'private-key') {
-      out = out.replace(/(-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----)[\s\S]*?(?:-----END (?:[A-Z]+ )*PRIVATE KEY-----|$)/g, '$1 [masked]');
-    } else {
-      out = out.replace(re, (match) => mask(match));
-    }
+  let out = String(text).replace(PRIVATE_KEY_RE, '$1 [masked]');
+  for (const { id, re } of SECRET_PATTERNS) if (id !== 'private-key') out = out.replace(re, maskToken);
+  out = out.replace(URL_RE, (match, start, value) => (isHarmless(value) || isMasked(value) ? match : `${start}${mask(value)}@`));
+  out = maskPairs(maskPairs(out, QUOTED_RE, maskQuoted), UNQUOTED_RE, maskUnquoted);
+  for (const re of NAMED_ELSEWHERE) {
+    out = out.replace(re, (match, _, start, name, value) => {
+      if (!start) return `${name}${hide(value)}`;
+      return isSecretName(name) ? `${start}${hide(value)}` : match;
+    });
   }
   return out
-    .replace(QUOTED_RE, (match, start, quote, value) => (isHarmless(value) || isMasked(value) ? match : `${start}${quote}${mask(value)}${quote}`))
-    .replace(UNQUOTED_RE, maskUnquoted);
+    .replace(USER_AND_PASSWORD_RE, (match, start, value) => (/:$/.test(start) && /^\d+$/.test(value) ? match : `${start}${hide(value)}`))
+    .replace(PLAIN_PASSWORD_RE, (match, start, value) => `${start}${hide(value)}`)
+    .replace(RANDOM_RE, (match) => (looksRandom(match) ? mask(match) : match));
 }

@@ -3,7 +3,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { changedFiles, git, listFiles } from './repo.mjs';
-import { ASSIGNMENT_RE, SECRET_PATTERNS, isPlaceholder, jwtRole, mask, redact } from './secrets.mjs';
+import { ASSIGNMENT_RE, SECRET_PATTERNS, isPlaceholder, jwtRole, mask, maskToken, redact } from './secrets.mjs';
 
 const MAX_BYTES = 1_500_000;
 const MAX_LINE = 1_000; // code rules skip minified lines; secret rules do not
@@ -146,7 +146,7 @@ export function scan(root, { diffBase = null } = {}) {
           if (role === 'anon') continue; // public by design
           const local = id === 'url-credentials' && LOCAL_HOST.test(content.slice(found.index + match.length));
           const severity = role === 'service_role' ? 'critical' : id === 'jwt' || local ? 'medium' : usual;
-          add({ rule: `secret:${id}`, checkpoint: 'bag-check', severity, ...at, snippet: mask(match), hint: role === 'service_role' ? 'Supabase service_role key: bypasses every access rule.' : `${label} in a file.` });
+          add({ rule: `secret:${id}`, checkpoint: 'bag-check', severity, ...at, snippet: maskToken(match), hint: role === 'service_role' ? 'Supabase service_role key: bypasses every access rule.' : `${label} in a file.` });
         }
       }
       if (!namedSecret) {

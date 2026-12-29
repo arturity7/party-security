@@ -165,3 +165,14 @@ test('findings from another review do not count', (t) => {
   write(root, { '.party-security/findings.json': JSON.stringify(doc([], { run_id })) });
   assert.equal(report().code, 0);
 });
+
+test('a quoted secret stays out of every report file, in any shape', (t) => {
+  const pw = ['correct', 'horse', '9'].join('-');
+  const evidence = [`ENCRYPTION_KEY=${pw}`, `curl -u bob:${pw} https://x`, `machine h login u password ${pw}`, `Server=x;Pwd=${pw};`, `-----BEGIN PGP PRIVATE KEY BLOCK-----\n${pw}`];
+  const root = project(t, app);
+  save(root, doc(evidence.map((text, i) => finding({ id: `PS-${i}`, evidence: text, problem: `It says ${text}`, fix: { steps: [`Remove ${text}`], verify: text } }))));
+  const { code, out } = cli('report.mjs', root);
+  assert.equal(code, 0, out);
+  for (const file of ['report.html', 'report.md', 'FIX-PLAN.md', 'findings.json', 'verdict.json']) assert.ok(!read(root, file).includes(pw), file);
+  assert.ok(!out.includes(pw));
+});
