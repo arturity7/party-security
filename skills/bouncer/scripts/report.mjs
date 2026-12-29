@@ -49,7 +49,7 @@ try {
   // The scan knows what was looked at and which commit it was; "scope" in findings.json is free text.
   const now = snapshot(root);
   const moved = now.commit !== scan.commit || now.dirty !== scan.dirty;
-  const meta = { run_id: scan.run_id, ...decide(doc), scope: scan.scope, commit: scan.commit, dirty: moved ? true : scan.dirty, changed_during_review: moved, generated_at: new Date().toISOString() };
+  const meta = { run_id: scan.run_id, ...decide(doc, scan), scope: scan.scope, commit: scan.commit, dirty: moved ? true : scan.dirty, changed_during_review: moved, generated_at: new Date().toISOString() };
   safeWrite(join(dir, 'report.html'), html(doc, meta));
   safeWrite(join(dir, 'report.md'), markdown(doc, meta));
   safeWrite(join(dir, 'FIX-PLAN.md'), fixPlan(doc, meta));

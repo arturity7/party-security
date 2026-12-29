@@ -49,7 +49,7 @@
 - `checked` means that everything visible in the project was reviewed. Put what the project cannot show, such as host settings, in `notes`.
 - `guest-list` is `partial` when the project has dependencies and no scanner looked them up. That is the normal result without `--online`.
 - `status`: `confirmed`, `needs_review` or `rejected`. A rejected finding only needs `id`, `title`, `status`, `checkpoint` and `verification`, plus `locations` and `leads` when it answers a lead.
-- Every `critical` or `high` lead in `leads.json` needs an answer, within three lines of the place it names: a finding, or a rejected finding that says why it is harmless. Put the `rule` of every lead it answers in `leads`, for example `"leads": ["sql-string-building"]`. A location without a line does not answer a lead that has one. Leads marked `likely_not_production` are exempt.
+- Every `critical` or `high` lead in `leads.json` needs an answer, within three lines of the place it names: a finding, or a rejected finding that says why it is harmless. Put the `rule` of every lead it answers in `leads`, for example `"leads": ["sql-string-building"]`. A location without a line does not answer a lead that has one. Read the code before you reject one: the verdict says how many were let go. This also counts for a checkpoint that is `skipped`. Leads marked `likely_not_production` are exempt.
 - When `capped` in `leads.json` has a rule with `serious_not_shown` above 0, its checkpoint is `partial`: nobody saw the full list.
 - Every file in `not_scanned` needs a finding or a rejected finding with that file as location, or `bag-check` is `partial`. Leave out the ones marked `likely_not_production`.
 - `severity`: `critical`, `high`, `medium` or `low`.
@@ -65,4 +65,4 @@ The script decides, not you:
 | --- | --- |
 | `BLOCKED` | A confirmed `critical` or `high` |
 | `CONDITIONAL` | A confirmed `medium`, a `needs_review` of medium or higher, or a checkpoint that is `partial` or `skipped` |
-| `CLEARED` | None of these. Checkpoints that are `not_applicable` are listed next to the verdict |
+| `CLEARED` | None of these. Checkpoints that are `not_applicable` and serious leads that were let go are listed next to the verdict |

@@ -97,21 +97,24 @@ function namesPath(text, path) {
   return new RegExp(`(?<![\\w./-])${exact}(?![\\w/-]|\\.\\w)`).test(text);
 }
 
+/** Does this entry of the report talk about this lead? */
+const answers = (f, lead) => (f.leads ?? []).includes(lead.rule) && (
+  (f.locations ?? []).some((l) => l.file === lead.file && (!lead.line || (l.line && Math.abs(l.line - lead.line) <= 3))) ||
+  (!lead.line && namesPath(allText(f), lead.file))); // a file that only exists in git history cannot be a location
+
 /**
  * Every serious lead needs an answer: a finding, or a rejected entry that says
  * why it is harmless. Otherwise the model could forget one without anyone noticing.
  * The entry has to name the rule: a note about something else on the next line is
- * not an answer. Takes the whole result of the door scan.
+ * not an answer. Skipping a checkpoint does not answer its leads: the scan already
+ * found them. Takes the whole result of the door scan.
  */
 export function unansweredLeads(doc, { leads, capped = [], not_scanned: notScanned = [] }) {
   const status = Object.fromEntries(doc.coverage.map((c) => [c.checkpoint, c.status]));
-  const answers = (f, lead) => (f.leads ?? []).includes(lead.rule) && (
-    (f.locations ?? []).some((l) => l.file === lead.file && (!lead.line || (l.line && Math.abs(l.line - lead.line) <= 3))) ||
-    (!lead.line && namesPath(allText(f), lead.file))); // a file that only exists in git history cannot be a location
   const open = leads
-    .filter((l) => isSerious(l) && status[l.checkpoint] !== 'skipped')
+    .filter(isSerious)
     .filter((l) => !doc.findings.some((f) => answers(f, l)))
-    .map((l) => `lead "${l.rule}" at ${l.file}${l.line ? `:${l.line}` : ''} has no answer. Add this file${l.line ? ' and line' : ''} to a finding and "${l.rule}" to its "leads", or add a rejected finding with both that says why it is harmless.`);
+    .map((l) => `lead "${l.rule}" at ${l.file}${l.line ? `:${l.line}` : ''} has no answer. Read the code there first. Then add this file${l.line ? ' and line' : ''} to a finding and "${l.rule}" to its "leads", or add a rejected finding with both that says why it is harmless.`);
   const tooMany = capped
     .filter((c) => c.serious_not_shown > 0 && !['partial', 'skipped'].includes(status[c.checkpoint]))
     .map((c) => `the door scan found "${c.rule}" ${c.total} times and lists only ${c.shown}. Set the coverage of "${c.checkpoint}" to "partial" and say so in "notes".`);
@@ -127,7 +130,8 @@ export function unansweredLeads(doc, { leads, capped = [], not_scanned: notScann
   return [...open, ...tooMany, ...notHere, ...unseen];
 }
 
-export function decide(doc) {
+/** Takes the result of the door scan too, to say how many serious leads were let go. */
+export function decide(doc, { leads = [] } = {}) {
   const reasons = [];
   const by = (status, severities) => doc.findings.filter((f) => f.status === status && severities.includes(f.severity)).length;
   const say = (n, text) => { if (n) reasons.push(`${n} ${text}`); return n > 0; };
@@ -141,6 +145,12 @@ export function decide(doc) {
 
   const without = doc.coverage.filter((c) => c.status === 'not_applicable').map((c) => CHECKPOINTS[c.checkpoint].name);
   if (without.length) reasons.push(`marked as not applicable: ${without.join(', ')}`);
+
+  const letGo = leads.filter(isSerious).filter((lead) => {
+    const entries = doc.findings.filter((f) => answers(f, lead));
+    return entries.length > 0 && entries.every((f) => f.status === 'rejected');
+  });
+  say(letGo.length, 'critical or high lead(s) of the door scan let go as harmless');
 
   const verdict = blocked ? 'BLOCKED' : open ? 'CONDITIONAL' : 'CLEARED';
   return { verdict, reasons };

@@ -74,7 +74,7 @@ Agents start with no context. Give each one:
 - the absolute path of `.party-security/leads.json`, and the name of its checkpoint in that file;
 - the `--online` or `--domain` results that concern it.
 
-With `--quick`, do the first three checkpoints yourself with the same checklists. Mark the other three as `skipped`.
+With `--quick`, do the first three checkpoints yourself with the same checklists. Mark the other three as `skipped`. Their `critical` and `high` leads still need an answer in step 4.
 
 If an agent fails or returns nothing useful, try once more. If it fails again, mark that checkpoint as `partial` and say why. Never report an unchecked area as checked.
 
@@ -106,7 +106,7 @@ Answer in the user's language. Keep it short:
 
 1. The verdict and the one-line reason.
 2. The findings that matter most: what is wrong, where, and what someone could do with it.
-3. What was not checked.
+3. What was not checked, and how many serious leads were let go as harmless, if the script says so.
 4. The paths of `report.html` (for people) and `FIX-PLAN.md` (for their Claude).
 5. How to continue: "Say *fix it* and I will work through FIX-PLAN.md", then stop.
 

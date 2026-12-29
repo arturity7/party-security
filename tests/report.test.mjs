@@ -109,6 +109,32 @@ test('a serious lead cannot be forgotten', (t) => {
   assert.match(out, /supabase-no-rls.*has no answer/);
 });
 
+test('skipping a checkpoint does not answer its serious leads', (t) => {
+  const lead = { rule: 'secret:aws-access-key', checkpoint: 'bag-check', severity: 'critical', file: 'app.js', line: 1 };
+  const root = project(t, app);
+  save(root, covered('bag-check', 'skipped'), { leads: [lead] });
+  const { code, out } = cli('report.mjs', root);
+  assert.equal(code, 2);
+  assert.match(out, /secret:aws-access-key.*has no answer/);
+  assert.deepEqual(unansweredLeads(covered('bag-check', 'skipped'), { leads: [{ ...lead, severity: 'medium' }] }), []);
+});
+
+test('the verdict says how many serious leads were let go', (t) => {
+  const lead = { rule: 'dynamic-code', checkpoint: 'pat-down', severity: 'high', file: 'app.js', line: 1 };
+  const letGo = finding({ status: 'rejected', leads: [lead.rule] });
+  const root = project(t, app);
+  save(root, doc([letGo]), { leads: [lead] });
+  const { code, out } = cli('report.mjs', root);
+  assert.equal(code, 0, out);
+  const reason = '1 critical or high lead(s) of the door scan let go as harmless';
+  assert.deepEqual(JSON.parse(read(root, 'verdict.json')).reasons, [reason]);
+  for (const text of [out, read(root, 'report.md'), read(root, 'report.html')]) assert.ok(text.includes(reason));
+
+  const reasons = (findings, l = lead) => decide(doc(findings), { leads: [l] }).reasons.join();
+  assert.doesNotMatch(reasons([letGo, finding({ id: 'PS-2', severity: 'low', leads: [lead.rule] })]), /let go/, 'a finding also answers it');
+  assert.doesNotMatch(reasons([letGo], { ...lead, severity: 'medium' }), /let go/);
+});
+
 const covered = (id, status) => {
   const d = doc();
   d.coverage.find((c) => c.checkpoint === id).status = status;

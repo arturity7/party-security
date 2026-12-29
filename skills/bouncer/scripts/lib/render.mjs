@@ -115,6 +115,7 @@ export function card(doc, meta) {
   const line = '='.repeat(60);
   const out = [line, `  PARTY SECURITY   ${meta.verdict}   ${VERDICTS[meta.verdict].headline}`, line];
   out.push(`  ${SEVERITIES.map((s) => `${s}: ${confirmedCount(doc, s)}`).join('   ')}   needs review: ${doc.findings.filter((f) => f.status === 'needs_review').length}`);
+  if (meta.reasons.length) out.push(`  Why: ${meta.reasons.join('; ')}`);
   for (const f of active(doc)) out.push(`  ${f.id.padEnd(7)} ${label(f).padEnd(22)} ${plain(f.title)}`, `          ${where(f.locations[0])}`);
   const ask = active(doc).filter(needsOwner).map((f) => f.id);
   if (ask.length) out.push(`  Read the fix steps of ${ask.join(', ')} before you hand over the plan: they run, download or install something, or change CI.`);
