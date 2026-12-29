@@ -33,7 +33,7 @@ You can also just ask: *"Is this project safe to ship?"*
 
 The full review starts a team of agents and takes a few minutes. Near the end, Claude Code may ask you to approve one command, `report.mjs`. That is the script that decides the verdict and writes the report.
 
-You need Claude Code and [Node.js](https://nodejs.org) 20 or newer.
+You need Claude Code and [Node.js](https://nodejs.org) 22 or newer.
 
 <details>
 <summary>Install by hand, without the plugin</summary>
