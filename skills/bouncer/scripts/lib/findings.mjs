@@ -85,6 +85,21 @@ export function validate(doc, root) {
   return errors;
 }
 
+/**
+ * Every serious lead needs an answer: a finding, or a rejected entry that says
+ * why it is harmless. Otherwise the model could forget one without anyone noticing.
+ */
+export function unansweredLeads(doc, leads) {
+  const skipped = new Set(doc.coverage.filter((c) => c.status === 'skipped').map((c) => c.checkpoint));
+  const answers = (f, lead) =>
+    (f.locations ?? []).some((l) => l.file === lead.file && (!lead.line || !l.line || Math.abs(l.line - lead.line) <= 3)) ||
+    (!lead.line && JSON.stringify(f).includes(lead.file));
+  return leads
+    .filter((l) => ['critical', 'high'].includes(l.severity) && !l.likely_not_production && !skipped.has(l.checkpoint))
+    .filter((l) => !doc.findings.some((f) => answers(f, l)))
+    .map((l) => `lead "${l.rule}" at ${l.file}${l.line ? `:${l.line}` : ''} has no answer. Add this place to a finding, or add a rejected finding with this location that says why it is harmless.`);
+}
+
 export function decide(doc) {
   const reasons = [];
   const by = (status, severities) => doc.findings.filter((f) => f.status === status && severities.includes(f.severity)).length;

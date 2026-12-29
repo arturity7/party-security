@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { decide, validate } from '../skills/bouncer/scripts/lib/findings.mjs';
+import { decide, unansweredLeads, validate } from '../skills/bouncer/scripts/lib/findings.mjs';
 import { CHECKPOINT_IDS, cli, doc, fake, finding, project, write } from './helpers.mjs';
 
 const app = { 'app.js': 'one\ntwo\n' };
@@ -81,4 +81,23 @@ test('does not write through a planted symlink', (t) => {
   try { symlinkSync(join(root, 'victim.txt'), join(root, '.party-security', 'report.html')); } catch { return t.skip('symlinks not allowed here'); }
   assert.equal(cli('report.mjs', root).code, 0);
   assert.equal(readFileSync(join(root, 'victim.txt'), 'utf8'), 'keep me');
+});
+
+test('a serious lead cannot be forgotten', (t) => {
+  const lead = { rule: 'supabase-no-rls', checkpoint: 'id-check', severity: 'high', file: 'app.js', line: 2 };
+  const open = (d, l = lead) => unansweredLeads(d, [l]).length;
+  assert.equal(open(doc()), 1);
+  assert.equal(open(doc([finding()])), 0);
+  assert.equal(open(doc([finding({ status: 'rejected' })])), 0);
+  assert.equal(open(doc([finding()]), { ...lead, line: 40 }), 1, 'another place in the same file');
+  assert.equal(open(doc(), { ...lead, severity: 'medium' }), 0);
+  assert.equal(open(doc(), { ...lead, likely_not_production: true }), 0);
+  assert.equal(open(doc([finding({ problem: 'old/.env is in history' })]), { ...lead, file: 'old/.env', line: null }), 0);
+
+  const root = project(t, app);
+  save(root, doc());
+  write(root, { '.party-security/leads.json': JSON.stringify({ leads: [lead] }) });
+  const { code, out } = cli('report.mjs', root);
+  assert.equal(code, 2);
+  assert.match(out, /supabase-no-rls.*has no answer/);
 });

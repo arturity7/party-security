@@ -84,6 +84,8 @@ Merge duplicates: one root cause is one finding with several locations. Then sen
 
 Use their answers as they are: `confirmed`, `needs_review` or `rejected`, with their corrected severity. Do not turn a `needs_review` into `confirmed` because it sounds serious. Check low findings yourself by reading the code again.
 
+Then go through the `critical` and `high` leads in `leads.json`. Each one needs an answer: a finding, or a rejected entry that says why it is harmless. The report script checks this.
+
 ### 5. Write it down
 
 Write `.party-security/findings.json` in the project root. The format is in `.party-security/playbook/findings-format.md`. Write for the person who built the project: short sentences, no jargon without an explanation, and fix steps that name real files and functions.
@@ -94,7 +96,7 @@ Then run, again exactly as written:
 node "${CLAUDE_SKILL_DIR}/scripts/report.mjs" .
 ```
 
-The script checks every file and line you cited, masks secrets, **decides the verdict** and writes the report. If it lists problems, correct `findings.json` and run it again. Do not write the report files by hand, and do not argue with the verdict.
+The script checks every file and line you cited and that no serious lead was forgotten, masks secrets, **decides the verdict** and writes the report. If it lists problems, correct `findings.json` and run it again. Do not write the report files by hand, and do not argue with the verdict.
 
 Claude Code may ask the user to approve this command, because the permission that comes with this skill ends when the agents finish. If it is refused, do not look for a way around it. Give the user the exact command to run, and say that there is no verdict until it runs.
 

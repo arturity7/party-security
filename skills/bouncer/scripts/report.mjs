@@ -7,9 +7,9 @@
 // Writes report.html, report.md, FIX-PLAN.md and verdict.json next to it.
 // Exit codes: 0 written (whatever the verdict), 2 findings.json has problems.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { decide, validate } from './lib/findings.mjs';
+import { decide, unansweredLeads, validate } from './lib/findings.mjs';
 import { REPORT_DIR, safeWrite } from './lib/output.mjs';
 import { card, fixPlan, html, markdown } from './lib/render.mjs';
 import { snapshot } from './lib/repo.mjs';
@@ -27,6 +27,8 @@ try {
   const dir = join(root, REPORT_DIR);
   const input = JSON.parse(readFileSync(join(dir, 'findings.json'), 'utf8'));
   const errors = validate(input, root);
+  const leads = join(dir, 'leads.json');
+  if (!errors.length && existsSync(leads)) errors.push(...unansweredLeads(input, JSON.parse(readFileSync(leads, 'utf8')).leads));
   if (errors.length) throw new Error(`findings.json has ${errors.length} problem(s):\n${errors.map((e) => `  - ${e}`).join('\n')}`);
 
   const doc = redactAll(input);
