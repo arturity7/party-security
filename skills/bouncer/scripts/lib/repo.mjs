@@ -1,18 +1,23 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 
 const SKIP_DIRS = new Set([
   '.git', 'node_modules', 'vendor', 'venv', '.venv', '__pycache__', '.next', '.nuxt', '.svelte-kit',
   '.party-security', '.turbo', '.cache', 'coverage', 'target', '.terraform', 'Pods',
 ]);
 
+// Windows looks for "git" in the working folder before PATH, and the reviewed
+// project may ship its own git.exe. So git starts next to Node and gets the
+// project through -C.
+const TRUSTED_DIR = dirname(process.execPath);
+
 /** Run git without a shell. Returns null when git fails or this is not a repository. */
 export function git(root, args) {
   try {
     // fsmonitor can be set in a repo's config to run a program, so turn it off.
-    return execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false', ...args], {
-      cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, timeout: 30_000,
+    return execFileSync('git', ['-C', root, '-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false', ...args], {
+      cwd: TRUSTED_DIR, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, timeout: 30_000,
     });
   } catch {
     return null;
