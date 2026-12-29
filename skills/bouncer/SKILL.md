@@ -2,7 +2,7 @@
 name: bouncer
 description: Security review of a code project with a verdict at the door. Checks login and admin access, injection, secrets, config, DNS, dependencies, CI and business logic, then writes a report and a fix plan. Never changes the code. Use when the user asks to audit, security-check or review a project for vulnerabilities, or asks if it is safe to ship, deploy or make public.
 argument-hint: "[path] [--quick] [--diff <base>] [--online] [--domain <your-domain>]"
-allowed-tools: Read, Grep, Glob, Agent, Bash(node "${CLAUDE_SKILL_DIR}/scripts/door-scan.mjs" *), Bash(node "${CLAUDE_SKILL_DIR}/scripts/report.mjs" *)
+allowed-tools: Read, Grep, Glob, Agent, Bash(node "${CLAUDE_SKILL_DIR}/scripts/door-scan.mjs" *), Bash(node "${CLAUDE_SKILL_DIR}/scripts/report.mjs" *), PowerShell(node "${CLAUDE_SKILL_DIR}/scripts/door-scan.mjs" *), PowerShell(node "${CLAUDE_SKILL_DIR}/scripts/report.mjs" *)
 disallowed-tools: NotebookEdit
 license: MIT
 ---
@@ -15,7 +15,7 @@ Arguments: `$ARGUMENTS`
 
 | Argument | Effect |
 | --- | --- |
-| path | Project to review. Default: the current directory. |
+| path | Project to review. Default: the current directory. If it is another folder, use its path instead of `.` in the commands below. |
 | `--quick` | ID Check, Pat-Down and Bag Check only, done by you without agents. |
 | `--diff <base>` | Review only what changed since `<base>`, for example `main`. |
 | `--online` | Also look up known vulnerabilities in dependencies. Sends package names and versions to a public database. |
@@ -39,7 +39,7 @@ Use Glob, Grep and Read to learn, in a few minutes: languages and frameworks, en
 
 ### 2. Run the metal detector
 
-Run this from the project directory. Add `--diff <base>` in diff mode:
+Run this exactly as written, from the project directory, without `cd` or a pipe. Add `--diff <base>` in diff mode:
 
 ```
 node "${CLAUDE_SKILL_DIR}/scripts/door-scan.mjs" . --out .party-security/leads.json
@@ -87,7 +87,7 @@ Use their answers as they are: `confirmed`, `needs_review` or `rejected`, with t
 
 Write `.party-security/findings.json` in the project root. The format is in `${CLAUDE_SKILL_DIR}/references/findings-format.md`. Write for the person who built the project: short sentences, no jargon without an explanation, and fix steps that name real files and functions.
 
-Then run:
+Then run, again exactly as written:
 
 ```
 node "${CLAUDE_SKILL_DIR}/scripts/report.mjs" .
