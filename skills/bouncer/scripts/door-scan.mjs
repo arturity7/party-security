@@ -60,7 +60,7 @@ function main(argv) {
   }
   if (result.leads.length > 60) say(`  … ${result.leads.length - 60} more in the JSON output (--out)`);
   for (const c of result.capped) say(`  note: ${c.rule} matched ${c.total} times, the ${c.shown} most serious are listed`);
-  if (result.not_scanned.length) say(`  note: ${result.not_scanned.length} file(s) not scanned: ${result.not_scanned.slice(0, 5).map((n) => `${n.file} (${n.reason})`).join(', ')}`);
+  if (result.not_scanned.length) say(`  note: ${result.not_scanned.length} file(s) or folder(s) not scanned: ${result.not_scanned.slice(0, 5).map((n) => `${n.file} (${n.reason})`).join(', ')}`);
   say('Leads are places to look, not confirmed problems.');
 
   const failing = opts.failOn && result.leads.some((l) => !l.likely_not_production && RANK[l.severity] >= RANK[opts.failOn]);

@@ -156,6 +156,14 @@ test('a file that was not scanned needs somebody to look at it', () => {
   assert.deepEqual(unansweredLeads(doc(), { leads: [], not_scanned: [{ ...scan.not_scanned[0], likely_not_production: true }] }), []);
 });
 
+test('a folder that was left out needs somebody to look at it', () => {
+  const scan = { leads: [], not_scanned: [{ file: 'vendor/', reason: 'folder left out by its name' }] };
+  const at = (file) => unansweredLeads(doc([finding({ status: 'rejected', locations: [{ file }] })]), scan);
+  assert.match(at('vendored/x.js').join(), /did not read vendor\/ .*a file in it/);
+  assert.deepEqual(at('vendor/x.js'), []);
+  assert.deepEqual(unansweredLeads(covered('bag-check', 'partial'), scan), []);
+});
+
 test('"not applicable" is no way around a check', (t) => {
   const root = project(t, app);
   for (const id of ['bag-check', 'floor-patrol']) assert.match(validate(covered(id, 'not_applicable'), root).join(), /applies to every project/);

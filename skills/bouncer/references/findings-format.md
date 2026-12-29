@@ -51,7 +51,7 @@
 - `status`: `confirmed`, `needs_review` or `rejected`. A rejected finding only needs `id`, `title`, `status`, `checkpoint` and `verification`, plus `locations` and `leads` when it answers a lead.
 - Every `critical` or `high` lead in `leads.json` needs an answer, within three lines of the place it names: a finding, or a rejected finding that says why it is harmless. Put the `rule` of every lead it answers in `leads`, for example `"leads": ["sql-string-building"]`. A location without a line does not answer a lead that has one. Read the code before you reject one: the verdict says how many were let go. This also counts for a checkpoint that is `skipped`. Leads marked `likely_not_production` are exempt.
 - When `capped` in `leads.json` has a rule with `serious_not_shown` above 0, its checkpoint is `partial`: nobody saw the full list.
-- Every file in `not_scanned` needs a finding or a rejected finding with that file as location, or `bag-check` is `partial`. Leave out the ones marked `likely_not_production`.
+- Every file in `not_scanned` needs a finding or a rejected finding with that file as location, or `bag-check` is `partial`. A name that ends in `/` is a folder that the scan left out, such as `vendor/`. Find out if it holds the project's own code, and use a file inside it as location. Leave out the ones marked `likely_not_production`.
 - `severity`: `critical`, `high`, `medium` or `low`.
 - `line`: a whole number, or leave it out when the problem is the whole file. A file that no longer exists cannot be a location: for a secret in git history, point to `.gitignore` or another file that needs to change, and name the old path in `problem`.
 - `evidence`: optional. Mask secrets.

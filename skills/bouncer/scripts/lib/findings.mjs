@@ -124,9 +124,11 @@ export function unansweredLeads(doc, { leads, capped = [], not_scanned: notScann
     .filter(Boolean)
     .map((l) => `coverage "${l.checkpoint}" is "not_applicable", but the door scan has a lead for it: "${l.rule}" at ${l.file}. Check it and use another status.`);
   // A file that nobody scanned could hide anything, so somebody has to look at it.
+  // A name that ends in "/" is a folder that was left out: any file in it will do.
+  const isIn = (file, place) => file === place || (place.endsWith('/') && Boolean(file?.startsWith(place)));
   const unseen = ['partial', 'skipped'].includes(status['bag-check']) ? [] : notScanned
-    .filter((n) => !n.likely_not_production && !doc.findings.some((f) => (f.locations ?? []).some((l) => l.file === n.file)))
-    .map((n) => `the door scan did not read ${n.file} (${n.reason}). Look at it and add a finding or a rejected finding with this file, or set the coverage of "bag-check" to "partial" and name the file in "notes".`);
+    .filter((n) => !n.likely_not_production && !doc.findings.some((f) => (f.locations ?? []).some((l) => isIn(l.file, n.file))))
+    .map((n) => `the door scan did not read ${n.file} (${n.reason}). Look at it and add a finding or a rejected finding with ${n.file.endsWith('/') ? 'a file in it' : 'this file'}, or set the coverage of "bag-check" to "partial" and name it in "notes".`);
   return [...open, ...tooMany, ...notHere, ...unseen];
 }
 

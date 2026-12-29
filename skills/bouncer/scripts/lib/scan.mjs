@@ -2,7 +2,7 @@
 
 import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix } from 'node:path';
-import { changedFiles, git, listFiles } from './repo.mjs';
+import { byFolder, changedFiles, git, listFiles } from './repo.mjs';
 import { ASSIGNMENT_RE, SECRET_PATTERNS, isPlaceholder, jwtRole, mask, maskToken, redact } from './secrets.mjs';
 
 const MAX_BYTES = 1_500_000;
@@ -124,13 +124,17 @@ function usedByApp(imports, allFiles) {
 export const isSerious = (lead) => RANK[lead.severity] >= RANK.high && !lead.likely_not_production;
 
 export function scan(root, { diffBase = null } = {}) {
-  const { files: allFiles, tracked } = listFiles(root);
+  const { files: allFiles, leftOut, tracked } = listFiles(root);
   const only = diffBase ? changedFiles(root, diffBase) : null;
   const files = only ? allFiles.filter((f) => only.has(f)) : allFiles;
 
   const byRule = new Map();
   const imports = new Map(); // file -> the project files it names in import or require
   const notScanned = [];
+  // Usually copies of other people's code, but a project can keep its own code there.
+  for (const [folder, count] of byFolder(only ? leftOut.filter((f) => only.has(f)) : leftOut)) {
+    notScanned.push({ file: folder, reason: `folder left out by its name${count ? `, with ${count} file(s) that git does not ignore` : ''}`, ...context(folder) });
+  }
   const add = (lead) => {
     if (!byRule.has(lead.rule)) byRule.set(lead.rule, []);
     byRule.get(lead.rule).push(lead);
@@ -261,7 +265,8 @@ export function scan(root, { diffBase = null } = {}) {
 
   // Code in examples/ is not a demo when the app imports it.
   const used = usedByApp(imports, allFiles);
-  for (const entry of [...[...byRule.values()].flat(), ...notScanned]) if (used.has(entry.file)) delete entry.likely_not_production;
+  const usedFolder = (folder) => folder.endsWith('/') && [...used].some((f) => imports.get(f)?.some((path) => path.startsWith(folder)));
+  for (const entry of [...[...byRule.values()].flat(), ...notScanned]) if (used.has(entry.file) || usedFolder(entry.file)) delete entry.likely_not_production;
 
   // Cut long lists only after sorting, so test files never push out a serious lead.
   const byPlace = (a, b) => RANK[b.severity] - RANK[a.severity] || a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0);

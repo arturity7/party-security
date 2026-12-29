@@ -44,7 +44,12 @@ function canCompareFiles(root) {
   return settings[0] !== null && !settings.join('\0').split('\0').some((key) => /^filter\./i.test(key));
 }
 
-const skipped = (path) => path.split('/').some((part) => SKIP_DIRS.has(part));
+/** The outermost folder of this path that the scan leaves out, such as "lib/vendor/", or null. */
+function leftOutFolder(path) {
+  const folders = path.split('/').slice(0, -1);
+  const at = folders.findIndex((name) => SKIP_DIRS.has(name));
+  return at < 0 ? null : `${folders.slice(0, at + 1).join('/')}/`;
+}
 
 /** Accepts normal files only. No links, and no file behind a linked folder: that could be anywhere on your machine. */
 function realFiles(root) {
@@ -63,25 +68,43 @@ function realFiles(root) {
   };
 }
 
-function walk(root, dir = root, found = []) {
+// Without git nobody can say if a folder belongs to the project. These names are
+// also used for own code; the others only hold what a tool can make again.
+const MAYBE_OWN = new Set(['vendor', 'target', 'coverage']);
+
+function walk(root, dir = root, found = { files: [], leftOut: [] }) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = relative(root, join(dir, entry.name)).split(sep).join('/');
     if (entry.isDirectory()) {
       if (!SKIP_DIRS.has(entry.name)) walk(root, join(dir, entry.name), found);
+      else if (MAYBE_OWN.has(entry.name)) found.leftOut.push(`${path}/`);
     } else if (entry.isFile()) {
-      found.push(relative(root, join(dir, entry.name)).split(sep).join('/'));
+      found.files.push(path);
     }
   }
   return found;
 }
 
-/** Project files (tracked + untracked, minus gitignored), and which of them git tracks. */
+/**
+ * Project files (tracked + untracked, minus gitignored), which of them git tracks,
+ * and the files in folders that the scan leaves out. Without git, "leftOut" has
+ * only the names of those folders.
+ */
 export function listFiles(root) {
   const tracked = git(root, ['ls-files', '-z']);
-  if (tracked === null) return { files: walk(root), tracked: null };
+  if (tracked === null) return { ...walk(root), tracked: null };
   const isReal = realFiles(root);
   const all = git(root, ['ls-files', '-z', '-c', '-o', '--exclude-standard']) ?? tracked;
-  const files = [...new Set(all.split('\0').filter(Boolean))].filter((f) => !skipped(f) && isReal(f));
-  return { files, tracked: new Set(tracked.split('\0').filter(Boolean)) };
+  const paths = [...new Set(all.split('\0').filter(Boolean))];
+  const files = paths.filter((f) => !leftOutFolder(f) && isReal(f));
+  return { files, leftOut: paths.filter(leftOutFolder), tracked: new Set(tracked.split('\0').filter(Boolean)) };
+}
+
+/** Groups the paths that listFiles() left out: folder -> number of files. */
+export function byFolder(paths) {
+  const count = new Map();
+  for (const path of paths) count.set(leftOutFolder(path), (count.get(leftOutFolder(path)) ?? 0) + (path.endsWith('/') ? 0 : 1));
+  return count;
 }
 
 /** Files changed since a base ref, including uncommitted and untracked ones. */

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { scan } from '../skills/bouncer/scripts/lib/scan.mjs';
 import { mask, redact } from '../skills/bouncer/scripts/lib/secrets.mjs';
-import { cli, fake, project } from './helpers.mjs';
+import { cli, fake, project, run, write } from './helpers.mjs';
 
 const rules = (result, file) => result.leads.filter((l) => !file || l.file === file).map((l) => l.rule);
 
@@ -53,6 +53,24 @@ test('safe code stays quiet', (t) => {
 test('works without git and skips node_modules', (t) => {
   const root = project(t, { 'a.js': 'eval(x)', 'node_modules/b/b.js': 'eval(x)' });
   assert.deepEqual(scan(root).leads.map((l) => l.file), ['a.js']);
+});
+
+test('says which folders were left out', (t) => {
+  const places = (result) => result.not_scanned.map((n) => [n.file, Boolean(n.likely_not_production)]).sort();
+  const files = {
+    '.gitignore': 'node_modules\n', 'node_modules/b/b.js': 'x', 'src/a.js': "import '../vendor/x.js';\nimport '../examples/used/vendor/y.js';",
+    'vendor/x.js': 'eval(x)', 'vendor/deep/vendor/z.js': 'x', 'src/target/own.js': 'x', 'src/coverage': 'a file, not a folder',
+    'examples/used/vendor/y.js': 'x', 'examples/demo/vendor/y.js': 'x',
+  };
+  const expected = [['examples/demo/vendor/', true], ['examples/used/vendor/', false], ['src/target/', false], ['vendor/', false]];
+  const root = project(t, files, { git: true });
+  assert.deepEqual(places(scan(root)), expected);
+  assert.match(scan(root).not_scanned.find((n) => n.file === 'vendor/').reason, /2 file\(s\)/);
+  assert.deepEqual(places(scan(project(t, files))), expected, 'without git');
+
+  run(root, 'checkout', '-qb', 'feature');
+  write(root, { 'vendor/x.js': 'changed' });
+  assert.deepEqual(places(scan(root, { diffBase: 'main' })), [['vendor/', false]]);
 });
 
 test('says when a rule was capped or a file was too big', (t) => {
