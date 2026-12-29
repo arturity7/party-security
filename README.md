@@ -59,8 +59,8 @@ Everything goes into a `.party-security/` folder that keeps itself out of Git:
 
 | File | For |
 | --- | --- |
-| `report.html` | You. Every problem in plain words: how it gets abused, what it costs you, how to fix it |
-| `FIX-PLAN.md` | Your Claude. Ordered steps, and how to prove that each fix works |
+| `report.html` | You. Every problem in plain words: a short version, how it gets abused step by step, what it costs you, why it has this level, and how to fix it |
+| `FIX-PLAN.md` | Your Claude. The code, the steps, what a fix could break, and how to prove that it works |
 | `report.md` | Issues, wikis and pull requests |
 | `findings.json`, `verdict.json` | Scripts |
 

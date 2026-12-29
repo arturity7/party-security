@@ -46,8 +46,11 @@ Start with one line: `COVERAGE: checked`, `partial` or `not_applicable`, and why
 - **owasp** and **cwe**, for example `A01:2025 Broken Access Control`, `CWE-639`
 - **locations**: `file:line`, paths relative to the project root
 - **evidence**: the shortest piece of code that shows it, with secrets masked
-- **problem**, **attack** (step by step, no ready-made exploit), **impact**
-- **fix**: concrete steps for this codebase, and how to prove it works
+- **in short**: one or two sentences that a person without security knowledge understands
+- **problem**: what the code does, what is missing, and which protection you found that does not help
+- **attack** (step by step, no ready-made exploit), **impact**
+- **why this severity**: who can do it and what they need first
+- **fix**: concrete steps for this codebase, a few lines of example code when that is clearer, other places with the same mistake, what the fix could break, and how to prove it works
 - **doubts**: what could make this a false alarm
 
 An empty list is a good answer. Do not fill it up.

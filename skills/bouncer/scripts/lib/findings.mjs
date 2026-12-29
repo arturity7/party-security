@@ -26,6 +26,7 @@ export const VERDICTS = {
 };
 
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
+const isTextList = (value) => Array.isArray(value) && value.length > 0 && value.every(isText);
 
 function locationProblem(root, loc) {
   if (!isText(loc?.file)) return 'has a location without a file';
@@ -77,8 +78,12 @@ export function validate(doc, root) {
     if (f.status === 'rejected') return;
 
     if (!SEVERITIES.includes(f.severity)) errors.push(`${tag}: severity must be ${SEVERITIES.join(', ')}.`);
-    for (const key of ['problem', 'attack', 'impact']) if (!isText(f[key])) errors.push(`${tag}: "${key}" is missing.`);
-    if (!Array.isArray(f.fix?.steps) || !f.fix.steps.length || !f.fix.steps.every(isText)) errors.push(`${tag}: "fix.steps" needs at least one step.`);
+    for (const key of ['in_short', 'problem', 'impact', 'severity_reason']) if (!isText(f[key])) errors.push(`${tag}: "${key}" is missing.`);
+    if (!isText(f.attack) && !isTextList(f.attack)) errors.push(`${tag}: "attack" is missing. Give a list of steps.`);
+    if (f.terms !== undefined && !(Array.isArray(f.terms) && f.terms.every((t) => isText(t?.term) && isText(t?.meaning)))) errors.push(`${tag}: "terms" must be a list of { "term", "meaning" }.`);
+    for (const key of ['example', 'careful']) if (f.fix?.[key] !== undefined && !isText(f.fix[key])) errors.push(`${tag}: "fix.${key}" must be text. Leave it out when there is nothing to say.`);
+    if (f.fix_first !== undefined && !(Array.isArray(f.fix_first) && f.fix_first.every((id) => id !== f.id && doc.findings.some((o) => o?.id === id && o.status !== 'rejected')))) errors.push(`${tag}: "fix_first" must be a list of ids of other findings in this report.`);
+    if (!isTextList(f.fix?.steps)) errors.push(`${tag}: "fix.steps" needs at least one step.`);
     if (!isText(f.fix?.verify)) errors.push(`${tag}: "fix.verify" is missing. Say how to prove it is fixed.`);
     if (!Array.isArray(f.locations) || !f.locations.length) errors.push(`${tag}: needs at least one location.`);
     else for (const loc of f.locations) {

@@ -49,7 +49,7 @@ export const fake = {
 export const CHECKPOINT_IDS = ['id-check', 'pat-down', 'bag-check', 'perimeter', 'guest-list', 'floor-patrol'];
 export const finding = (extra = {}) => ({
   id: 'PS-1', title: 'Any user can read any invoice', status: 'confirmed', severity: 'high', checkpoint: 'id-check',
-  locations: [{ file: 'app.js', line: 1 }], evidence: 'find(id)', problem: 'No owner check.', attack: 'Change the id.', impact: 'All invoices.',
+  locations: [{ file: 'app.js', line: 1 }], evidence: 'find(id)', in_short: 'Guests can open the bill of any other guest.', problem: 'No owner check.', attack: ['Log in.', 'Change the id.'], impact: 'All invoices.', severity_reason: 'Any account is enough.',
   fix: { steps: ['Check the owner.'], verify: 'Expect 404.' }, verification: 'Read the router.', ...extra,
 });
 export const doc = (findings = [], extra = {}) => ({

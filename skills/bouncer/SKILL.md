@@ -88,7 +88,7 @@ Then go through the `critical` and `high` leads in `leads.json`. Each one needs 
 
 ### 5. Write it down
 
-Write `.party-security/findings.json` in the project root. Copy `run_id` from `leads.json`. The format is in `.party-security/playbook/findings-format.md`. Write for the person who built the project: short sentences, no jargon without an explanation, and fix steps that name real files and functions.
+Write `.party-security/findings.json` in the project root. Copy `run_id` from `leads.json`. The format is in `.party-security/playbook/findings-format.md`. Read its section "Two readers" first: every finding has to make sense to a person who never studied security, and give their coding agent enough to work with. Write all texts in the user's language.
 
 Then run, again exactly as written:
 
@@ -102,12 +102,12 @@ Claude Code may ask the user to approve this command, because the permission tha
 
 ### 6. Tell them at the door
 
-Answer in the user's language. Keep it short:
+Answer in the user's language. The details are in the report, so keep this easy to read:
 
 1. The verdict and the one-line reason.
-2. The findings that matter most: what is wrong, where, and what someone could do with it.
+2. The findings that matter most, two or three plain sentences each: what is wrong, where, what someone could do with it, and the first step of the fix. Explain a technical word when you use it. List the others in one line each.
 3. What was not checked, and how many serious leads were let go as harmless, if the script says so.
-4. The paths of `report.html` (for people) and `FIX-PLAN.md` (for their Claude).
+4. The paths of `report.html` (for people, with every detail) and `FIX-PLAN.md` (for their Claude). The `.party-security/` folder has its own `.gitignore`, so Git already leaves it out.
 5. How to continue: "Say *fix it* and I will work through FIX-PLAN.md", then stop.
 
 If a real key leaked, put this first: replace the key with its provider now. Deleting it from the code is not enough.

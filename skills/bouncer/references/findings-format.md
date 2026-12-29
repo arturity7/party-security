@@ -28,21 +28,59 @@
       "cwe": "CWE-639",
       "locations": [{ "file": "src/routes/invoices.js", "line": 22 }],
       "evidence": "const invoice = await db.invoice.findById(req.params.id)",
-      "problem": "The route loads an invoice by its ID and never checks who owns it.",
-      "attack": "A logged-in user changes the number in the address and sees another customer's invoice.",
-      "impact": "Names, addresses and amounts of every customer.",
+      "in_short": "Every customer can open the invoices of all other customers by changing a number in the address. It is like a coat check that hands over any coat if you say a number.",
+      "problem": "Line 22 takes the ID from the address and loads that invoice. `requireLogin` makes sure that somebody is logged in, but nothing compares `invoice.ownerId` with `req.user.id`. So the app knows who is asking and never asks if the invoice is theirs.",
+      "attack": [
+        "Create a normal account and open your own invoice. The address ends in `/invoices/1041`.",
+        "Change the number to `1040` and load the page again.",
+        "The server sends the invoice of another customer. A small script can repeat this for every number."
+      ],
+      "impact": "Names, addresses and amounts of every customer can be copied. That is personal data, so you may also have to report the leak.",
+      "severity_reason": "Any account is enough and sign-up is open. It is not critical because the visitor needs to log in and can only read.",
+      "terms": [
+        { "term": "Middleware (`requireLogin`)", "meaning": "Code that runs before the route and can stop the request." }
+      ],
       "fix": {
         "steps": [
-          "In `src/routes/invoices.js`, search by `id` and `ownerId: req.user.id` together.",
-          "Answer 404 when nothing is found, so the route does not reveal which IDs exist."
+          "In `src/routes/invoices.js`, search by `id` and `ownerId: req.user.id` together. An invoice of somebody else is then never loaded.",
+          "Answer 404 when nothing is found. A 403 would reveal which IDs exist.",
+          "Do the same in `src/routes/receipts.js`, which loads by ID in the same way."
         ],
-        "verify": "Log in as user A and request an invoice of user B. The answer must be 404."
+        "example": "const invoice = await db.invoice.findOne({ id: req.params.id, ownerId: req.user.id });\nif (!invoice) return res.sendStatus(404);",
+        "careful": "The support page `src/routes/support.js` opens invoices of all customers on purpose. Keep its own staff check.",
+        "verify": "Log in as user A and request an invoice of user B. The answer must be 404. Then open an invoice of A: it must still work."
       },
       "verification": "Read the router and its middleware. `requireLogin` runs, but nothing compares the owner."
     }
   ]
 }
 ```
+
+## Two readers
+
+Each finding has two readers, and both need all of it:
+
+- **The person who built the project.** Maybe they never studied security. After `in_short`, `attack` and `impact` they must be able to explain the problem to a friend.
+- **Their coding agent.** It starts without your context. After `problem`, `fix` and `verification` it must be able to work without doing the research again.
+
+| Field | What goes in |
+| --- | --- |
+| `title` | What somebody can do, in one plain sentence. Not the name of the weakness |
+| `in_short` | One to three sentences without technical words. A comparison with everyday life helps when it really fits |
+| `problem` | Walk through the cited code: what it does, what is missing, and which protection exists but does not help. Name files, functions and lines |
+| `attack` | A list with one action per step, from the first click to the damage. Say what the attacker sees. No ready-made exploit |
+| `impact` | What is lost, for whom, and how much of it |
+| `severity_reason` | Who can do it, what they need first, and why it is not one level higher or lower |
+| `terms` | Optional. Technical words that you could not avoid, each explained in one sentence. Explain a word once, in the first finding that uses it |
+| `fix.steps` | One change per step: the file, the change, and why it helps. Include other places with the same mistake |
+| `fix.example` | A few lines in the style of this project that show the central change. Expected for `critical` and `high`. Leave it out when the steps say it all |
+| `fix.careful` | What the fix can break, such as screens, scripts or data that depend on the old behaviour. Leave it out if you found nothing |
+| `fix.verify` | An action and the expected result, and one thing that must still work |
+| `fix_first` | Optional. Ids of findings that this fix builds on |
+
+More detail means more facts, not more words. A `low` finding needs one sentence per field. Do not repeat a field in another one, and do not guess: if you did not read it, say so.
+
+## Rules
 
 - `run_id`: copy it from `leads.json`. It ties the findings to this review.
 - `coverage`: all six checkpoints, once each. Status: `checked`, `partial`, `skipped` or `not_applicable`. `notes` is required unless the status is `checked`. `not_applicable` means that the project has nothing of the kind, for example no login for `id-check`. It is refused for `bag-check` and `floor-patrol`, and when the door scan has a lead for that checkpoint.
@@ -54,7 +92,7 @@
 - Every file in `not_scanned` needs a finding or a rejected finding with that file as location, or `bag-check` is `partial`. A name that ends in `/` is a folder that the scan left out, such as `vendor/`. Find out if it holds the project's own code, and use a file inside it as location. Leave out the ones marked `likely_not_production`.
 - `severity`: `critical`, `high`, `medium` or `low`.
 - `line`: a whole number, or leave it out when the problem is the whole file. A file that no longer exists cannot be a location: for a secret in git history, point to `.gitignore` or another file that needs to change, and name the old path in `problem`.
-- `evidence`: optional. Mask secrets.
+- `evidence`: optional, the shortest piece of code that shows the problem. Mask secrets.
 - Backticks mark code in all text fields.
 
 ## Verdict
