@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPORT_DIR, safeWrite } from './lib/output.mjs';
 import { RANK, scan } from './lib/scan.mjs';
+import { complain, say } from './lib/text.mjs';
 
 function main(argv) {
   const opts = { root: '.', diff: null, out: null, failOn: null, prepare: false };
@@ -41,17 +42,17 @@ function main(argv) {
   if (opts.prepare) {
     const references = fileURLToPath(new URL('../references/', import.meta.url));
     for (const name of readdirSync(references)) safeWrite(join(root, REPORT_DIR, 'playbook', name), readFileSync(join(references, name), 'utf8'));
-    console.log(`Checklists: ${join(root, REPORT_DIR, 'playbook')}`);
+    say(`Checklists: ${join(root, REPORT_DIR, 'playbook')}`);
   }
 
-  console.log(`Door scan: ${result.files_scanned} files, ${result.leads.length} leads (${result.scope})`);
+  say(`Door scan: ${result.files_scanned} files, ${result.leads.length} leads (${result.scope})`);
   for (const lead of result.leads.slice(0, 60)) {
-    console.log(`  ${lead.severity.padEnd(8)} ${lead.rule.padEnd(26)} ${lead.file}${lead.line ? `:${lead.line}` : ''}${lead.likely_not_production ? ' (test/docs)' : ''}`);
+    say(`  ${lead.severity.padEnd(8)} ${lead.rule.padEnd(26)} ${lead.file}${lead.line ? `:${lead.line}` : ''}${lead.likely_not_production ? ' (test/docs)' : ''}`);
   }
-  if (result.leads.length > 60) console.log(`  … ${result.leads.length - 60} more in the JSON output (--out)`);
-  for (const c of result.capped) console.log(`  note: ${c.rule} matched ${c.total} times, first ${c.shown} listed`);
-  if (result.not_scanned.length) console.log(`  note: ${result.not_scanned.length} file(s) not scanned (too large or unreadable)`);
-  console.log('Leads are places to look, not confirmed problems.');
+  if (result.leads.length > 60) say(`  … ${result.leads.length - 60} more in the JSON output (--out)`);
+  for (const c of result.capped) say(`  note: ${c.rule} matched ${c.total} times, first ${c.shown} listed`);
+  if (result.not_scanned.length) say(`  note: ${result.not_scanned.length} file(s) not scanned (too large or unreadable)`);
+  say('Leads are places to look, not confirmed problems.');
 
   const failing = opts.failOn && result.leads.some((l) => !l.likely_not_production && RANK[l.severity] >= RANK[opts.failOn]);
   return failing ? 1 : 0;
@@ -60,6 +61,6 @@ function main(argv) {
 try {
   process.exitCode = main(process.argv.slice(2));
 } catch (error) {
-  console.error(`door-scan: ${error.message}`);
+  complain(`door-scan: ${error.message}`);
   process.exitCode = 2;
 }

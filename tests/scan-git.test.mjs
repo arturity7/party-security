@@ -57,3 +57,11 @@ test('does not write through a linked .party-security folder', (t) => {
   assert.deepEqual(readdirSync(join(root, 'elsewhere')), ['leads.json']);
   assert.equal(readFileSync(join(root, 'elsewhere/leads.json'), 'utf8'), 'keep me');
 });
+
+test('the lead list is printed without terminal codes', (t) => {
+  if (process.platform === 'win32') return t.skip('Windows does not allow such a file name');
+  const root = project(t, { 'a\x1b[2J\nb.js': 'eval(x)' });
+  const { out } = cli('door-scan.mjs', root);
+  assert.ok(!out.includes('\x1b'));
+  assert.match(out, /a\?\[2J\?b\.js:1/);
+});

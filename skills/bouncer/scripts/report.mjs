@@ -14,6 +14,7 @@ import { REPORT_DIR, safeWrite } from './lib/output.mjs';
 import { card, fixPlan, html, markdown } from './lib/render.mjs';
 import { snapshot } from './lib/repo.mjs';
 import { redact } from './lib/secrets.mjs';
+import { complain, printable, say } from './lib/text.mjs';
 
 const redactAll = (value) => {
   if (typeof value === 'string') return redact(value);
@@ -29,7 +30,7 @@ try {
   const errors = validate(input, root);
   const leads = join(dir, 'leads.json');
   if (!errors.length && existsSync(leads)) errors.push(...unansweredLeads(input, JSON.parse(readFileSync(leads, 'utf8')).leads));
-  if (errors.length) throw new Error(`findings.json has ${errors.length} problem(s):\n${errors.map((e) => `  - ${e}`).join('\n')}`);
+  if (errors.length) throw new Error(`findings.json has ${errors.length} problem(s):\n${errors.map((e) => `  - ${printable(e)}`).join('\n')}`);
 
   const doc = redactAll(input);
   // The first write makes the folder ignore itself, so do it before looking at git status.
@@ -41,9 +42,9 @@ try {
   safeWrite(join(dir, 'verdict.json'), `${JSON.stringify(meta, null, 2)}\n`);
 
   console.log(card(doc, meta));
-  console.log(`  Report:   ${join(dir, 'report.html')}`);
-  console.log(`  Fix plan: ${join(dir, 'FIX-PLAN.md')}`);
+  say(`  Report:   ${join(dir, 'report.html')}`);
+  say(`  Fix plan: ${join(dir, 'FIX-PLAN.md')}`);
 } catch (error) {
-  console.error(`report: ${error.message}`);
+  complain(`report: ${error.message}`);
   process.exitCode = 2;
 }

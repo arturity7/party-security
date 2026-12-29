@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { CHECKPOINTS, SEVERITIES, VERDICTS, bySeverity } from './findings.mjs';
+import { printable } from './text.mjs';
 
 const COVERAGE_LABEL = { checked: 'Checked', partial: 'Partly checked', skipped: 'Skipped', not_applicable: 'Not applicable' };
-const where = (loc) => (loc.line ? `${loc.file}:${loc.line}` : loc.file);
+const where = (loc) => printable(loc.line ? `${loc.file}:${loc.line}` : loc.file);
 const active = (doc) => doc.findings.filter((f) => f.status !== 'rejected').sort(bySeverity);
 const rejected = (doc) => doc.findings.filter((f) => f.status === 'rejected');
 const confirmedCount = (doc, severity) => doc.findings.filter((f) => f.status === 'confirmed' && f.severity === severity).length;
@@ -12,9 +13,18 @@ const DISCLAIMER = 'A bouncer catches the common trouble, not every professional
 
 // ---------- Markdown ----------
 
-/** One line, and no raw HTML from the audited project outside code spans. */
-const md = (value) => String(value ?? '').replace(/\s+/g, ' ').trim()
-  .split(/(`[^`]*`)/).map((part, i) => (i % 2 ? part : part.replace(/</g, '&lt;'))).join('');
+/**
+ * One line, and no raw HTML from the audited project outside code spans. Single
+ * backticks without a backslash in front pair up in order, here and in every
+ * Markdown viewer, so both agree on what is code.
+ */
+const md = (value) => {
+  const parts = printable(String(value ?? '').replace(/\s+/g, ' ').trim()).replace(/`+/g, '`').replace(/\\+(?=`)/g, '').split('`');
+  return parts.map((part, i) => {
+    const code = i % 2 === 1 && i < parts.length - 1; // the last backtick may have no partner
+    return code ? part : part.replace(/</g, '&lt;');
+  }).join('`');
+};
 const cell = (value) => md(value).replace(/\|/g, '\\|');
 const codeSpan = (value) => `\`${String(value).replace(/[`\s]+/g, ' ')}\``;
 
@@ -92,8 +102,7 @@ export function card(doc, meta) {
   const out = [line, `  PARTY SECURITY   ${meta.verdict}   ${VERDICTS[meta.verdict].headline}`, line];
   out.push(`  ${SEVERITIES.map((s) => `${s}: ${confirmedCount(doc, s)}`).join('   ')}   needs review: ${doc.findings.filter((f) => f.status === 'needs_review').length}`);
   for (const f of active(doc)) out.push(`  ${f.id.padEnd(7)} ${label(f).padEnd(22)} ${md(f.title)}`, `          ${where(f.locations[0])}`);
-  // Strip control characters: a file name must not be able to drive the terminal.
-  return [...out, line].map((l) => l.replace(/[\u0000-\u001f\u007f-\u009f]/g, '')).join('\n');
+  return [...out, line].map(printable).join('\n');
 }
 
 // ---------- HTML ----------

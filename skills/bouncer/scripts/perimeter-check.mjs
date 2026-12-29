@@ -9,6 +9,7 @@ import { lookup, resolveCaa, resolveTxt } from 'node:dns/promises';
 import { connect } from 'node:tls';
 import { safeWrite } from './lib/output.mjs';
 import { evaluate, isPrivateAddress, normaliseDomain } from './lib/perimeter.mjs';
+import { complain, say } from './lib/text.mjs';
 
 const TIMEOUT = 8_000;
 
@@ -95,11 +96,11 @@ async function main(argv) {
   if (out) {
     safeWrite(out, `${JSON.stringify({ domain, checks }, null, 2)}\n`);
   }
-  console.log(`Perimeter check: ${domain}`);
-  for (const c of checks) console.log(`  ${c.status.padEnd(8)} ${c.id.padEnd(14)} ${c.detail}`);
+  say(`Perimeter check: ${domain}`);
+  for (const c of checks) say(`  ${c.status.padEnd(8)} ${c.id.padEnd(14)} ${c.detail}`);
 }
 
 main(process.argv.slice(2)).catch((error) => {
-  console.error(`perimeter-check: ${error.message}`);
+  complain(`perimeter-check: ${error.message}`);
   process.exitCode = 2;
 });

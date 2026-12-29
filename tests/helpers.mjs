@@ -1,5 +1,6 @@
+import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,3 +46,24 @@ export const doc = (findings = [], extra = {}) => ({
   project: 'demo', scope: 'full project', summary: 'A demo.',
   coverage: CHECKPOINT_IDS.map((checkpoint) => ({ checkpoint, status: 'checked', notes: '' })), findings, ...extra,
 });
+
+/** A project whose git settings start a program that leaves a file named "ran". */
+export function trap(t, configure) {
+  const root = project(t, { 'a.js': 'one\n', '.gitattributes': '* filter=evil\n' }, { git: true });
+  const marker = join(root, '.git', 'ran');
+  configure(root, `sh -c 'touch "${marker.replaceAll('\\', '/')}"; cat'`);
+  write(root, { 'a.js': 'two\n' });
+  utimesSync(join(root, '.gitattributes'), 1, 1); // same text, other date: git wants to refresh its index
+  return { root, ran: () => existsSync(marker) };
+}
+export const filterTrap = (root, command) => run(root, 'config', 'filter.evil.clean', command);
+
+/** Checks first that plain git falls for the trap, or the test would prove nothing. */
+export function survives(t, configure, review) {
+  const control = trap(t, configure);
+  run(control.root, 'status');
+  assert.ok(control.ran(), 'the trap itself must work');
+  const { root, ran } = trap(t, configure);
+  review(root);
+  assert.ok(!ran());
+}

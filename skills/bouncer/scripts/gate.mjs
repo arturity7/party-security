@@ -9,11 +9,12 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { snapshot } from './lib/repo.mjs';
+import { complain, say } from './lib/text.mjs';
 
 const args = process.argv.slice(2);
 const strict = args.includes('--strict');
 const root = resolve(args.find((a) => !a.startsWith('--')) ?? '.');
-const stop = (why) => { console.error(`party-security: STOP. ${why}`); process.exit(1); };
+const stop = (why) => { complain(`party-security: STOP. ${why}`); process.exit(1); };
 
 let verdict;
 try {
@@ -27,4 +28,4 @@ if (verdict.dirty !== false) stop('The last review included uncommitted changes.
 if (verdict.verdict === 'BLOCKED') stop(`Verdict is BLOCKED (${verdict.reasons.join('; ')}). See .party-security/report.html`);
 if (verdict.verdict === 'CONDITIONAL' && strict) stop(`Verdict is CONDITIONAL (${verdict.reasons.join('; ')}).`);
 if (!['CONDITIONAL', 'CLEARED'].includes(verdict.verdict)) stop('verdict.json is not valid. Run the bouncer again.');
-console.log(`party-security: ${verdict.verdict}. Come on in.`);
+say(`party-security: ${verdict.verdict}. Come on in.`);
