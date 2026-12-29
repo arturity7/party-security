@@ -1,12 +1,14 @@
 // Pattern sweep. Everything here is a LEAD: a place to look, not a finding.
 
 import { readFileSync, statSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, posix } from 'node:path';
 import { changedFiles, git, listFiles } from './repo.mjs';
 import { ASSIGNMENT_RE, SECRET_PATTERNS, isPlaceholder, jwtRole, mask, maskToken, redact } from './secrets.mjs';
 
 const MAX_BYTES = 1_500_000;
-const MAX_LINE = 1_000; // code rules skip minified lines; secret rules do not
+const MAX_LINE = 1_000; // longer lines are read in pieces, and minified files are left out
+const OVERLAP = 300; // so a match on the edge of a piece is still found
+const MINIFIED = /\.min\.[cm]?js$|(?:^|\/)(?:dist|build|out)\//i;
 const MAX_PER_RULE = 25;
 const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?![\w.-])/i; // a development database, not a leak
 export const RANK = { critical: 3, high: 2, medium: 1, low: 0 };
@@ -100,6 +102,24 @@ function snippet(content, { re, endsInSecret }) {
   return redact(safe.trim()).slice(0, 200);
 }
 
+const IMPORT = /(?:\bfrom|\bimport|\brequire\(|\bimport\()\s{0,5}["'`](\.{1,2}\/[^"'`\n]{1,300})["'`]/g;
+
+/** Files in test, docs and example folders that real code imports, also through each other. */
+function usedByApp(imports, allFiles) {
+  const present = new Set(allFiles);
+  const endings = ['', '.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte', '/index.js', '/index.ts', '/index.jsx', '/index.tsx', '/index.mjs'];
+  const find = (path) => endings.map((e) => path + e).find((f) => present.has(f)) ?? endings.map((e) => path.replace(/\.[cm]?jsx?$/, '') + e).find((f) => present.has(f)); // "./a.js" can be a.ts
+  const queue = [...imports.keys()].filter((file) => !NOT_PRODUCTION.test(file));
+  const seen = new Set(queue);
+  for (const file of queue) { // grows while we go through it
+    for (const path of imports.get(file) ?? []) {
+      const target = find(path);
+      if (target && !seen.has(target)) { seen.add(target); queue.push(target); }
+    }
+  }
+  return seen;
+}
+
 /** Leads that need an answer in the report. */
 export const isSerious = (lead) => RANK[lead.severity] >= RANK.high && !lead.likely_not_production;
 
@@ -109,6 +129,7 @@ export function scan(root, { diffBase = null } = {}) {
   const files = only ? allFiles.filter((f) => only.has(f)) : allFiles;
 
   const byRule = new Map();
+  const imports = new Map(); // file -> the project files it names in import or require
   const notScanned = [];
   const add = (lead) => {
     if (!byRule.has(lead.rule)) byRule.set(lead.rule, []);
@@ -142,6 +163,7 @@ export function scan(root, { diffBase = null } = {}) {
       if (CODE.test(file) || TEXT.test(file)) notScanned.push({ file, reason: 'has zero bytes, so it is not plain text', ...context(file) });
       continue;
     }
+    if (JS.test(file)) imports.set(file, [...text.matchAll(IMPORT)].map((m) => posix.join(posix.dirname(file), m[1])));
     if (/@supabase\/|\bsupabase\b.*\bcreateClient\b/.test(text)) usesSupabase = true;
 
     text.split(/\r?\n/).forEach((content, index) => {
@@ -166,7 +188,18 @@ export function scan(root, { diffBase = null } = {}) {
         }
       }
 
-      if (content.length > MAX_LINE) return;
+      if (content.length > MAX_LINE) {
+        if (MINIFIED.test(file)) return;
+        for (const rule of RULES.filter((r) => r.files.test(file))) {
+          for (let start = 0; start < content.length; start += MAX_LINE - OVERLAP) {
+            if (!rule.re.test(content.slice(start, start + MAX_LINE))) continue;
+            // No snippet: a piece of a line could show half of a secret.
+            add({ rule: rule.id, checkpoint: rule.checkpoint, severity: rule.severity, ...at, ...context(file), snippet: `(line of ${content.length} characters, look near column ${start + 1})`, hint: rule.hint });
+            break;
+          }
+        }
+        return;
+      }
       for (const rule of RULES) {
         if (rule.files.test(file) && rule.re.test(content)) {
           add({ rule: rule.id, checkpoint: rule.checkpoint, severity: rule.severity, ...at, ...context(file), snippet: snippet(content, rule), hint: rule.hint });
@@ -225,6 +258,10 @@ export function scan(root, { diffBase = null } = {}) {
       }
     }
   }
+
+  // Code in examples/ is not a demo when the app imports it.
+  const used = usedByApp(imports, allFiles);
+  for (const entry of [...[...byRule.values()].flat(), ...notScanned]) if (used.has(entry.file)) delete entry.likely_not_production;
 
   // Cut long lists only after sorting, so test files never push out a serious lead.
   const byPlace = (a, b) => RANK[b.severity] - RANK[a.severity] || a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0);

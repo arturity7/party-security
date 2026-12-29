@@ -159,7 +159,7 @@ test('hides secrets in every common shape', () => {
     [word]: [`DB_PASSWORD=${word}`, `user: bob\npassword: ${word}\nhost: db`, `Server=db;Password=${word};`],
     'cor/rect@9': ['postgres://u:cor/rect@9@h/db'],
     bGVuZGFyeTpwYXNz: ['Authorization: Basic bGVuZGFyeTpwYXNz'],
-    lQOYBGabc123: ['-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGabc123\n-----END PGP PRIVATE KEY BLOCK-----', '-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGabc123'],
+    lQOYBGabc123: [`${fake.pem('BEGIN', 'PGP ')}\nlQOYBGabc123\n${fake.pem('END', 'PGP ')}`, `${fake.pem('BEGIN', 'PGP ')}\nlQOYBGabc123`],
     [keyLine]: [`a line of a key file: ${keyLine}`, keyLine],
     'my real pass 1': ["password = 'my real pass 1'"],
     test1234: ['password: "test1234"'],
@@ -210,11 +210,30 @@ test('leaves code and sentences readable', () => {
 
 test('masking stays fast on a hostile text', () => {
   const start = Date.now();
-  for (const piece of ['password', 'password=', 'password: ', 'a:', 'Bearer ', 'token"  ', 'x://:', 'secret || ', '://a:b', 'login a password ', '<a>', 'name: a value: ', '--a ', '-u a:', 'aA1', '-----BEGIN PRIVATE KEY-----']) redact(piece.repeat(20_000));
+  for (const piece of ['password', 'password=', 'password: ', 'a:', 'Bearer ', 'token"  ', 'x://:', 'secret || ', '://a:b', 'login a password ', '<a>', 'name: a value: ', '--a ', '-u a:', 'aA1', fake.pem('BEGIN')]) redact(piece.repeat(20_000));
   assert.ok(Date.now() - start < 5_000, `took ${Date.now() - start} ms`);
 });
 
 test('finds a role taken from the request, and the right line of each table', (t) => {
   const root = project(t, { 'a.js': 'const { email, role } = req.body;', 'supabase/migrations/1.sql': '\ncreate table a (id int);\n\ncreate table b (id int);\n' });
   assert.deepEqual(scan(root).leads.map((l) => [l.rule, l.line]), [['role-from-visitor', 1], ['supabase-no-rls', 2], ['supabase-no-rls', 4]]);
+});
+
+test('code at the end of a very long line is found, without showing the line', (t) => {
+  const value = ['correct', 'horse', '9'].join('-');
+  const long = `const password = "${value}";${' '.repeat(5_000)}eval(x)`;
+  const { leads } = scan(project(t, { 'a.js': long, 'b.min.js': long, 'c.js': `${' '.repeat(996)}eval(x)` }));
+  assert.deepEqual(leads.filter((l) => l.rule === 'dynamic-code').map((l) => l.file), ['a.js', 'c.js']);
+  assert.match(leads.find((l) => l.rule === 'dynamic-code').snippet, /near column/);
+  assert.ok(!JSON.stringify(leads).includes(value));
+});
+
+test('an example that the app imports is part of the app', (t) => {
+  const { leads } = scan(project(t, {
+    'src/server.js': "import { h } from '../examples/handler.js';\nconst x = require('../docs/util');",
+    'examples/handler.js': "import './deeper';\neval(x)", 'examples/deeper.ts': 'eval(x)', 'docs/util/index.js': 'eval(x)',
+    'examples/unused.js': 'eval(x)', 'tests/a.js': "import '../src/server.js';\nimport '../examples/unused.js';\neval(x)",
+  }));
+  const app = leads.filter((l) => l.rule === 'dynamic-code' && !l.likely_not_production).map((l) => l.file);
+  assert.deepEqual(app, ['docs/util/index.js', 'examples/deeper.ts', 'examples/handler.js']);
 });
