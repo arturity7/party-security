@@ -12,13 +12,13 @@
 // --allow-diff  accepts a review that only looked at changes (--diff), which
 //               says nothing about older problems.
 //
-// The gate works out the verdict again from the findings, so editing
-// verdict.json is not enough. It is a reminder, not a lock: whoever can write
-// all the files in .party-security can still fool it.
+// The gate only accepts a review that report.mjs made on this machine and that
+// nobody edited since. It is a reminder, not a lock: a program that runs as you
+// can still fool it.
 
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { decide, unansweredLeads } from './lib/findings.mjs';
+import { isRemembered } from './lib/record.mjs';
 import { git, snapshot } from './lib/repo.mjs';
 import { complain, say } from './lib/text.mjs';
 
@@ -41,6 +41,7 @@ function problem() {
     return 'No review found. Run the bouncer first.';
   }
   const again = 'Run the bouncer again.';
+  if (!isRemembered(root)) return `This review was not made on this computer, or somebody edited it. ${again}`;
   if (verdict.changed_during_review) return `The code changed while the last review was running. ${again}`;
   const prePush = args.includes('--pre-push');
   const now = snapshot(root);
@@ -53,15 +54,9 @@ function problem() {
   if (!prePush && now.dirty !== false) return 'There are uncommitted changes that nobody reviewed. Commit them and run the bouncer again.';
   if (verdict.scope !== 'full project' && !args.includes('--allow-diff')) return `The last review was not a full one (${verdict.scope ?? 'scope unknown'}). Run the bouncer without --diff, or call the gate with --allow-diff.`;
 
-  try {
-    const scan = load('leads.json');
-    const doc = load('findings.json');
-    const same = verdict.run_id && scan.run_id === verdict.run_id && doc.run_id === verdict.run_id && scan.commit === verdict.commit && scan.scope === verdict.scope;
-    if (!same || unansweredLeads(doc, scan).length || decide(doc).verdict !== verdict.verdict) return `verdict.json does not match the findings. ${again}`;
-  } catch {
-    return `The files of the last review are missing or damaged. ${again}`;
-  }
   if (verdict.verdict === 'BLOCKED') return `Verdict is BLOCKED (${verdict.reasons.join('; ')}). See .party-security/report.html`;
+  const open = load('findings.json').findings.filter((f) => f.status === 'needs_review' && ['critical', 'high'].includes(f.severity));
+  if (open.length) return `Somebody has to look at ${open.map((f) => f.id).join(', ')} first. It is not confirmed, but it may be serious. See docs/gate.md for what to do next.`;
   if (verdict.verdict === 'CONDITIONAL' && args.includes('--strict')) return `Verdict is CONDITIONAL (${verdict.reasons.join('; ')}).`;
   say(`party-security: ${verdict.verdict}. Come on in.`);
   return null;

@@ -7,9 +7,10 @@ By default Party Security only gives an opinion. If you want it to really stop y
 The plugin folder changes with every update, so keep a copy:
 
 ```bash
-git clone --depth 1 https://github.com/arturity7/party-security.git /tmp/party-security
-mkdir -p tools/party-security
-cp -r /tmp/party-security/skills/bouncer/scripts/. tools/party-security/
+dir=$(mktemp -d) &&
+git clone --depth 1 https://github.com/arturity7/party-security.git "$dir" &&
+mkdir -p tools/party-security &&
+cp -r "$dir/skills/bouncer/scripts/." tools/party-security/
 ```
 
 ## 2. Add the hook
@@ -30,11 +31,23 @@ On macOS and Linux, also run `chmod +x .git/hooks/pre-push`.
 | `CLEARED` | Push goes through |
 | `CONDITIONAL` | Push goes through. With `--strict` it stops |
 | `BLOCKED` | Push stops |
+| A finding that may be critical or high still needs a human look | Push stops |
+| The review came with the project, was made on another computer or was edited | Push stops |
 | No review, or the push has a commit that was not reviewed, on any branch | Push stops |
 | The review included uncommitted changes, or the code changed while it ran | Push stops. Commit and review again |
 | The review used `--diff` | Push stops, because older problems were not looked at. With `--allow-diff` the verdict counts |
 
-`git push --no-verify` skips every hook. The gate is there to remind you, not to lock you out. It works out the verdict again from the findings, but whoever can write files in your project can still fool it.
+`git push --no-verify` skips every hook. The gate is there to remind you, not to lock you out. A program that runs as you can still fool it.
+
+The gate knows your reviews by a fingerprint in `~/.party-security/reviews`. That file holds a hash and nothing about your code. A `.party-security/` folder that came with a project is never trusted.
+
+## When a finding needs a human look
+
+Read the finding in the report. Then open `.party-security/findings.json`, change its `status` to `confirmed` or `rejected`, write in `verification` what you checked, and run this from your project:
+
+```bash
+node tools/party-security/report.mjs .
+```
 
 ## In a deploy script
 

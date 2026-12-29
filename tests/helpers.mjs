@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { ignoreReports } from '../skills/bouncer/scripts/lib/output.mjs';
 import { snapshot } from '../skills/bouncer/scripts/lib/repo.mjs';
 
+// Tests must not leave notes in your real home folder.
+process.env.PARTY_SECURITY_HOME = mkdtempSync(join(tmpdir(), 'party-home-'));
+process.on('exit', () => rmSync(process.env.PARTY_SECURITY_HOME, { recursive: true, force: true }));
+
 export const SCRIPTS = fileURLToPath(new URL('../skills/bouncer/scripts/', import.meta.url));
 
 /** Temporary project, removed after the test. Git is slow on Windows: ask for it only when it matters. */
@@ -84,4 +88,12 @@ export function save(root, d, scan = {}) {
     '.party-security/findings.json': JSON.stringify(d),
     '.party-security/leads.json': JSON.stringify({ run_id: 'this-run', ...snapshot(root), scope: 'full project', leads: [], ...scan }),
   });
+}
+
+/** A git project with a finished review. */
+export function reviewed(t, d = doc()) {
+  const root = project(t, { 'app.js': 'one\ntwo\n' }, { git: true });
+  save(root, d);
+  assert.equal(cli('report.mjs', root).code, 0);
+  return root;
 }

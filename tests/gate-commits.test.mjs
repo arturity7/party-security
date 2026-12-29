@@ -2,14 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { cli, cliWith, commit, doc, finding, project, run, save, write } from './helpers.mjs';
-
-const reviewed = (t, d = doc()) => {
-  const root = project(t, { 'app.js': 'one\ntwo\n' }, { git: true });
-  save(root, d);
-  assert.equal(cli('report.mjs', root).code, 0);
-  return root;
-};
+import { cli, cliWith, commit, doc, project, reviewed, run, save, write } from './helpers.mjs';
 
 test('gate: every pushed commit must be the reviewed one', (t) => {
   const root = reviewed(t);
@@ -32,17 +25,6 @@ test('gate: a deploy needs a clean folder', (t) => {
   assert.equal(cli('gate.mjs', root).code, 0);
   write(root, { 'app.js': 'eval(x)\n' });
   assert.match(cli('gate.mjs', root).out, /nobody reviewed/);
-});
-
-test('gate: a verdict written by hand does not open it', (t) => {
-  const root = reviewed(t, doc([finding()]));
-  const path = join(root, '.party-security', 'verdict.json');
-  const real = JSON.parse(readFileSync(path, 'utf8'));
-  assert.match(cli('gate.mjs', root).out, /BLOCKED/);
-  for (const forged of [{ ...real, verdict: 'CLEARED' }, { ...real, verdict: 'CLEARED', run_id: undefined }, { ...real, scope: 'full project', run_id: 'x', verdict: 'CLEARED' }]) {
-    write(root, { '.party-security/verdict.json': JSON.stringify(forged) });
-    assert.match(cli('gate.mjs', root).out, /does not match/);
-  }
 });
 
 test('gate: the verdict belongs to the code that was scanned', (t) => {

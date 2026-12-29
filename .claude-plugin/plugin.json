@@ -1,6 +1,6 @@
 {
   "name": "party-security",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "A bouncer for your codebase. Read-only agents check any project for common security flaws, give a verdict, and hand your Claude a fix plan.",
   "author": { "name": "arturity7", "url": "https://github.com/arturity7" },
   "homepage": "https://github.com/arturity7/party-security",

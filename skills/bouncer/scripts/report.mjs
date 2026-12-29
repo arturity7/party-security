@@ -4,7 +4,8 @@
 //   node report.mjs [root]
 //
 // Reads  <root>/.party-security/findings.json and leads.json, from the same review.
-// Writes report.html, report.md, FIX-PLAN.md and verdict.json next to it.
+// Writes report.html, report.md, FIX-PLAN.md and verdict.json next to it, and a
+// fingerprint of the review in ~/.party-security/reviews for the gate.
 // Exit codes: 0 written (whatever the verdict), 2 findings.json has problems.
 
 import { readFileSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { join, resolve } from 'node:path';
 import { decide, unansweredLeads, validate } from './lib/findings.mjs';
 import { REPORT_DIR, safeWrite } from './lib/output.mjs';
 import { card, fixPlan, html, markdown } from './lib/render.mjs';
+import { remember } from './lib/record.mjs';
 import { snapshot } from './lib/repo.mjs';
 import { redact } from './lib/secrets.mjs';
 import { complain, printable, say } from './lib/text.mjs';
@@ -52,10 +54,13 @@ try {
   safeWrite(join(dir, 'report.md'), markdown(doc, meta));
   safeWrite(join(dir, 'FIX-PLAN.md'), fixPlan(doc, meta));
   safeWrite(join(dir, 'verdict.json'), `${JSON.stringify(meta, null, 2)}\n`);
+  let known = true;
+  try { remember(root); } catch { known = false; } // a sandbox may not allow it
 
   console.log(card(doc, meta));
   say(`  Report:   ${join(dir, 'report.html')}`);
   say(`  Fix plan: ${join(dir, 'FIX-PLAN.md')}`);
+  if (!known) say('  Note: could not write to ~/.party-security, so the gate will not accept this review.');
 } catch (error) {
   complain(`report: ${error.message}`);
   process.exitCode = 2;

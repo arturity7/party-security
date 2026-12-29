@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { snapshot } from '../skills/bouncer/scripts/lib/repo.mjs';
 import { scan } from '../skills/bouncer/scripts/lib/scan.mjs';
-import { cli, filterTrap, run, survives, trap, write } from './helpers.mjs';
+import { cli, doc, filterTrap, run, save, survives, trap, write } from './helpers.mjs';
 
 const TRAPS = {
   'filter in .git/config': filterTrap,
@@ -33,7 +33,8 @@ test('says "unknown" instead of "clean" when it cannot look safely', (t) => {
 
 test('the gate stays closed when it is not known if the review saw the committed code', (t) => {
   const { root } = trap(t, filterTrap);
-  write(root, { '.party-security/verdict.json': JSON.stringify({ verdict: 'CLEARED', reasons: [], ...snapshot(root) }) });
+  save(root, doc());
+  assert.equal(cli('report.mjs', root).code, 0);
   const { code, out } = cli('gate.mjs', root);
   assert.equal(code, 1);
   assert.match(out, /could not tell/);
