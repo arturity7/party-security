@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+// The rope. Optional: call it from a git pre-push hook or a deploy script.
+//
+//   node gate.mjs [root] [--strict]
+//
+// Exit 0: come in. Exit 1: blocked, no review yet, or the review is out of date.
+// --strict also stops a CONDITIONAL verdict.
+
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { snapshot } from './lib/repo.mjs';
+
+const args = process.argv.slice(2);
+const strict = args.includes('--strict');
+const root = resolve(args.find((a) => !a.startsWith('--')) ?? '.');
+const stop = (why) => { console.error(`party-security: STOP. ${why}`); process.exit(1); };
+
+let verdict;
+try {
+  verdict = JSON.parse(readFileSync(join(root, '.party-security', 'verdict.json'), 'utf8'));
+} catch {
+  stop('No review found. Run the bouncer first.');
+}
+if (!verdict.commit || verdict.commit !== snapshot(root).commit) stop('The code changed since the last review. Run the bouncer again.');
+if (verdict.dirty !== false) stop('The last review included uncommitted changes. Commit them and run the bouncer again.');
+if (verdict.verdict === 'BLOCKED') stop(`Verdict is BLOCKED (${verdict.reasons.join('; ')}). See .party-security/report.html`);
+if (verdict.verdict === 'CONDITIONAL' && strict) stop(`Verdict is CONDITIONAL (${verdict.reasons.join('; ')}).`);
+if (!['CONDITIONAL', 'CLEARED'].includes(verdict.verdict)) stop('verdict.json is not valid. Run the bouncer again.');
+console.log(`party-security: ${verdict.verdict}. Come on in.`);

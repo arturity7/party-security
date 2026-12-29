@@ -1,0 +1,107 @@
+// The door policy. The model writes findings; this file checks them and decides
+// the verdict, so the same findings always get the same answer.
+
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, relative } from 'node:path';
+
+export const CHECKPOINTS = {
+  'id-check': { name: 'ID Check', about: 'Login, sessions, admin access, who can see what' },
+  'pat-down': { name: 'Pat-Down', about: 'Injection, XSS, uploads, untrusted input' },
+  'bag-check': { name: 'Bag Check', about: 'Secrets, encryption, leaked personal data' },
+  perimeter: { name: 'Perimeter', about: 'Config, headers, CORS, DNS, TLS, containers' },
+  'guest-list': { name: 'Guest List', about: 'Dependencies, install scripts, CI/CD' },
+  'floor-patrol': { name: 'Floor Patrol', about: 'Business logic, rate limits, error handling, bugs' },
+};
+
+export const SEVERITIES = ['critical', 'high', 'medium', 'low'];
+const STATUSES = ['confirmed', 'needs_review', 'rejected'];
+const COVERAGE = ['checked', 'partial', 'skipped', 'not_applicable'];
+
+export const VERDICTS = {
+  BLOCKED: { headline: 'Not tonight.', meaning: 'At least one confirmed critical or high problem. Fix it before you ship.' },
+  CONDITIONAL: { headline: 'Wait by the rope.', meaning: 'Nothing confirmed that stops you at the door, but some points are open.' },
+  CLEARED: { headline: 'Come on in.', meaning: 'Every checkpoint was checked and nothing serious was found.' },
+};
+
+const isText = (value) => typeof value === 'string' && value.trim() !== '';
+
+function locationProblem(root, loc) {
+  if (!isText(loc?.file)) return 'has a location without a file';
+  const path = join(root, loc.file);
+  const rel = relative(root, path);
+  if (isAbsolute(loc.file) || rel.startsWith('..')) return `points outside the project: ${loc.file}`;
+  try {
+    if (!lstatSync(path).isFile()) return `points to something that is not a file: ${loc.file}`;
+    if (relative(realpathSync(root), realpathSync(path)).startsWith('..')) return `points outside the project: ${loc.file}`;
+  } catch {
+    return `points to a file that does not exist: ${loc.file}`;
+  }
+  if (loc.line === undefined || loc.line === null) return null;
+  const total = readFileSync(path, 'utf8').split('\n').length;
+  if (!Number.isInteger(loc.line) || loc.line < 1 || loc.line > total) return `points to line ${loc.line}, but ${loc.file} has ${total} lines`;
+  return null;
+}
+
+/** Returns a list of problems. Empty means the document can be trusted by the report. */
+export function validate(doc, root) {
+  const errors = [];
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return ['The document must be a JSON object.'];
+  if (!isText(doc.project)) errors.push('"project" is missing.');
+  if (!isText(doc.summary)) errors.push('"summary" is missing.');
+  if (!isText(doc.scope)) errors.push('"scope" is missing.');
+
+  const coverage = Array.isArray(doc.coverage) ? doc.coverage : [];
+  for (const id of Object.keys(CHECKPOINTS)) {
+    const rows = coverage.filter((c) => c?.checkpoint === id);
+    if (rows.length !== 1) errors.push(`coverage needs exactly one entry for "${id}" (found ${rows.length}).`);
+    else if (!COVERAGE.includes(rows[0].status)) errors.push(`coverage "${id}": status must be ${COVERAGE.join(', ')}.`);
+    else if (rows[0].status !== 'checked' && !isText(rows[0].notes)) errors.push(`coverage "${id}": say in "notes" why it is ${rows[0].status}.`);
+  }
+
+  if (!Array.isArray(doc.findings)) return [...errors, '"findings" must be a list (it can be empty).'];
+  const seen = new Set();
+  doc.findings.forEach((f, i) => {
+    const tag = `finding ${isText(f?.id) ? f.id : `#${i + 1}`}`;
+    if (!f || typeof f !== 'object') { errors.push(`${tag} is not an object.`); return; }
+    if (!isText(f.id) || !/^[A-Za-z0-9-]{1,20}$/.test(f.id)) errors.push(`${tag}: "id" must be short, letters, digits and dashes (PS-1).`);
+    else if (seen.has(f.id)) errors.push(`${tag}: duplicate id.`);
+    seen.add(f.id);
+    if (!isText(f.title)) errors.push(`${tag}: "title" is missing.`);
+    if (!STATUSES.includes(f.status)) errors.push(`${tag}: status must be ${STATUSES.join(', ')}.`);
+    if (!(f.checkpoint in CHECKPOINTS)) errors.push(`${tag}: unknown checkpoint "${f.checkpoint}".`);
+    if (!isText(f.verification)) errors.push(`${tag}: "verification" is missing. Say what the head bouncer checked.`);
+    if (f.status === 'rejected') return;
+
+    if (!SEVERITIES.includes(f.severity)) errors.push(`${tag}: severity must be ${SEVERITIES.join(', ')}.`);
+    for (const key of ['problem', 'attack', 'impact']) if (!isText(f[key])) errors.push(`${tag}: "${key}" is missing.`);
+    if (!Array.isArray(f.fix?.steps) || !f.fix.steps.length || !f.fix.steps.every(isText)) errors.push(`${tag}: "fix.steps" needs at least one step.`);
+    if (!isText(f.fix?.verify)) errors.push(`${tag}: "fix.verify" is missing. Say how to prove it is fixed.`);
+    if (!Array.isArray(f.locations) || !f.locations.length) errors.push(`${tag}: needs at least one location.`);
+    else for (const loc of f.locations) {
+      const problem = locationProblem(root, loc);
+      if (problem) errors.push(`${tag} ${problem}.`);
+    }
+  });
+  return errors;
+}
+
+export function decide(doc) {
+  const reasons = [];
+  const by = (status, severities) => doc.findings.filter((f) => f.status === status && severities.includes(f.severity)).length;
+  const say = (n, text) => { if (n) reasons.push(`${n} ${text}`); return n > 0; };
+
+  const blocked = say(by('confirmed', ['critical', 'high']), 'confirmed critical or high');
+  const open = [
+    say(by('confirmed', ['medium']), 'confirmed medium'),
+    say(by('needs_review', ['critical', 'high', 'medium']), 'waiting for a human look'),
+    say(doc.coverage.filter((c) => ['partial', 'skipped'].includes(c.status)).length, 'checkpoint(s) not fully checked'),
+  ].some(Boolean);
+
+  const verdict = blocked ? 'BLOCKED' : open ? 'CONDITIONAL' : 'CLEARED';
+  return { verdict, reasons };
+}
+
+export const bySeverity = (a, b) =>
+  (a.status === 'confirmed' ? 0 : 1) - (b.status === 'confirmed' ? 0 : 1) ||
+  SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) ||
+  a.id.localeCompare(b.id, 'en', { numeric: true });
