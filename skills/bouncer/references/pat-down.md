@@ -19,7 +19,7 @@ OWASP: A05 Injection, A01 (server-side request forgery, path traversal), A08 Sof
 
 ## The browser
 
-- `dangerouslySetInnerHTML`, `innerHTML`, `v-html`, `{@html}`, `|safe` with content from users, the URL or Markdown that is not sanitised.
+- `dangerouslySetInnerHTML`, `innerHTML`, `v-html`, `{@html}`, `|safe` with content from users, the URL or Markdown that is not sanitised. A `raw-html` lead on `innerHTML` names the values that are not escaped, so follow those. A `html-escaping` lead names a function that the scan trusted: read it once, because the values that go through it are not in the list.
 - `href` or `src` from users without a scheme check (`javascript:`).
 - JSON printed inside a `<script>` tag without escaping `<`.
 - `postMessage` handlers that do not check `event.origin`.

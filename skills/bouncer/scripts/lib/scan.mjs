@@ -3,6 +3,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix } from 'node:path';
 import { importedPaths } from './imports.mjs';
+import { ASSIGNS_HTML, assignments, defines, escapers } from './markup.mjs';
 import { byFolder, changedFiles, git, listFiles } from './repo.mjs';
 import { SECRET_PATTERNS, assignedSecrets, jwtRole, mask, maskToken, redact } from './secrets.mjs';
 
@@ -15,6 +16,7 @@ const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?![\w.-])/i; // a develo
 export const RANK = { critical: 3, high: 2, medium: 1, low: 0 };
 
 const JS = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/i;
+const HTML = /\.html?$/i;
 const PY = /\.py$/i;
 const CODE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|php|go|java|kt|cs|rs|ex|exs)$/i;
 const BINARY = /\.(?:png|jpe?g|gif|webp|avif|ico|icns|pdf|zip|gz|tgz|br|7z|rar|jar|woff2?|ttf|otf|eot|mp[34]|mov|webm|wav|wasm|exe|dll|so|dylib|bin|class|pyc|lockb)$/i;
@@ -157,6 +159,50 @@ function usedByApp(root, imports, allFiles) {
   return seen;
 }
 
+/**
+ * Setting innerHTML is normal in a page without a framework, and most of it is
+ * escaped. So only the places where a value gets in as it is stay a lead, with the
+ * name of the value. The escaping functions that this relied on become one lead.
+ */
+function htmlLeads(pages, escaping) {
+  const rule = RULES.find((r) => r.id === 'raw-html');
+  const lead = { rule: rule.id, checkpoint: rule.checkpoint };
+  const leads = [];
+  const trust = new Map(); // "file name" -> the function and how many places use it
+  for (const { file, text, lines } of pages) {
+    const known = new Map();
+    const owner = (path) => { // the file that has this escaping function, or null
+      const name = path.split('.').at(-1);
+      if (!known.has(name)) {
+        const other = () => (path === name && defines(text, name) ? null : [...escaping].find(([, names]) => names.has(name))?.[0] ?? null);
+        known.set(name, escaping.get(file)?.has(name) ? file : other());
+      }
+      return known.get(name);
+    };
+    for (const { line, open, used } of assignments(text, (path) => owner(path) !== null)) {
+      if (!lines.has(line)) continue;
+      if (open?.length) {
+        const names = [...new Set(open.map((o) => `${o.code}${o.why ? ` (escaped, but ${o.why})` : ''}`))];
+        lines.set(line, `Goes into the page without escaping: ${redact(names.slice(0, 5).join(', '))}${names.length > 5 ? ` and ${names.length - 5} more` : ''}. Can a visitor choose it?`);
+      } else if (!open) lines.set(line, lines.get(line) || rule.hint); // could not follow this one
+      else if (lines.get(line) === null) lines.set(line, false);
+      for (const path of open ? used : []) {
+        const name = path.split('.').at(-1);
+        const at = owner(path);
+        const key = `${at} ${name}`;
+        if (!trust.has(key)) trust.set(key, { file: at, line: escaping.get(at).get(name), name, count: 0 });
+        trust.get(key).count += 1;
+      }
+    }
+    const content = text.split('\n');
+    for (const [line, hint] of lines) if (hint !== false) leads.push({ ...lead, severity: rule.severity, file, line, ...context(file), snippet: snippet(content[line - 1], rule), hint: hint ?? rule.hint });
+  }
+  for (const { file, line, name, count } of trust.values()) {
+    leads.push({ ...lead, rule: 'html-escaping', severity: 'low', file, line, ...context(file), hint: `${count} place(s) that set innerHTML rely on ${name}(), and this list leaves out the values that go through it. Read it: does it replace < > & and both quotes?` });
+  }
+  return leads;
+}
+
 /** Leads that need an answer in the report. */
 export const isSerious = (lead) => RANK[lead.severity] >= RANK.high && !lead.likely_not_production;
 
@@ -168,6 +214,8 @@ export function scan(root, { diffBase = null } = {}) {
 
   const byRule = new Map();
   const imports = new Map(); // file -> the project files it names in import or require
+  const pages = []; // files that set innerHTML, and on which lines
+  const escaping = new Map(); // file -> its functions that escape HTML
   const notScanned = [];
   // Usually copies of other people's code, but a project can keep its own code there.
   for (const [folder, count] of byFolder(leftOut.filter(inScope))) {
@@ -211,6 +259,11 @@ export function scan(root, { diffBase = null } = {}) {
     if (CODE.test(file)) imports.set(file, importedPaths(file, text));
     if (/@supabase\/|\bsupabase\b.{0,300}\bcreateClient\b/.test(text)) usesSupabase = true;
 
+    if (JS.test(file) || HTML.test(file)) {
+      const names = escapers(text);
+      if (names.size) escaping.set(file, names);
+    }
+    const htmlLines = new Map(); // line -> null until htmlLeads() has read it
     text.split(/\r?\n/).forEach((content, index) => {
       const at = { file, line: index + 1 };
       if (lock || !content.trim()) return;
@@ -246,12 +299,18 @@ export function scan(root, { diffBase = null } = {}) {
         return;
       }
       for (const rule of RULES) {
+        if (rule.id === 'raw-html' && content.replace(ASSIGNS_HTML, '') !== content && (JS.test(file) || HTML.test(file)) && !rule.re.test(content.replace(ASSIGNS_HTML, ' '))) {
+          htmlLines.set(at.line, null);
+          continue;
+        }
         const last = byRule.get(rule.id)?.at(-1); // two patterns can share a name
         if (rule.files.test(file) && rule.re.test(content) && !(last?.file === file && last.line === at.line)) {
           add({ rule: rule.id, checkpoint: rule.checkpoint, severity: rule.severity, ...at, ...context(file), snippet: snippet(content, rule), hint: rule.hint });
         }
       }
     });
+
+    if (htmlLines.size) pages.push({ file, text, lines: htmlLines });
 
     if (/\.sql$/i.test(file)) {
       const sql = text.replace(/--[^\n]*/g, (comment) => ' '.repeat(comment.length));
@@ -273,6 +332,8 @@ export function scan(root, { diffBase = null } = {}) {
       add({ rule: 'docker-root', checkpoint: 'perimeter', severity: 'low', file, line: 1, ...context(file), hint: 'No USER line: the container may run as root.' });
     }
   }
+
+  htmlLeads(pages, escaping).forEach(add);
 
   // Checks that need the whole project; a diff alone would give wrong answers.
   if (!only) {
