@@ -39,6 +39,15 @@ test('the gate guide copies one exact version', () => {
   assert.match(guide, /That commit is version \d+\.\d+\.\d+\./);
 });
 
+test('links between the guides lead somewhere', () => {
+  for (const [file, folder] of [['README.md', ''], ['docs/first-review.md', 'docs'], ['docs/gate.md', 'docs']]) {
+    for (const [, path, anchor] of read(file).matchAll(/\]\((?!https?:|#)([^)#\s]+)(?:#([\w-]+))?\)/g)) {
+      assert.ok(existsSync(join(root, folder, path)), `${file}: ${path}`);
+      if (anchor) assert.ok([...read(join(folder, path)).matchAll(/^#+ (.+)$/gm)].some(([, title]) => title.toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s/g, '-') === anchor), `${file}: #${anchor}`);
+    }
+  }
+});
+
 test('the documented findings example is valid', (t) => {
   const example = JSON.parse(read('skills/bouncer/references/findings-format.md').match(/```json\n([\s\S]*?)\n```/)[1]);
   const dir = project(t, { 'src/routes/invoices.js': '\n'.repeat(30) });

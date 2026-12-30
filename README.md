@@ -31,6 +31,8 @@ Then open your project and call the bouncer:
 
 You can also just ask: *"Is this project safe to ship?"*
 
+**First time?** [Your first review, step by step](docs/first-review.md) goes from installing to fixing what it finds. It also shows how to update.
+
 The full review starts a team of agents and takes a few minutes. Near the end, Claude Code may ask you to approve one command, `report.mjs`. That is the script that decides the verdict and writes the report.
 
 You need Claude Code and [Node.js](https://nodejs.org) 22 or newer.
@@ -113,7 +115,7 @@ The same script refuses findings that point to a file or line that does not exis
 | Command | What it does |
 | --- | --- |
 | `/party-security:bouncer` | Full review |
-| `/party-security:bouncer --quick` | ID Check, Pat-Down and Bag Check only, without agents. Cheaper |
+| `/party-security:bouncer --quick` | ID Check, Pat-Down and Bag Check only, without agents. Cheaper, and CONDITIONAL at best |
 | `/party-security:bouncer --diff main` | Only what changed since `main` |
 | `/party-security:bouncer --online` | Also looks up known vulnerabilities in your dependencies |
 | `/party-security:bouncer --domain example.com` | Also checks DNS, HTTPS and headers of **your own** domain |
