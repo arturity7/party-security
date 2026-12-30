@@ -82,7 +82,9 @@ export function validate(doc, root) {
     if (!isText(f.attack) && !isTextList(f.attack)) errors.push(`${tag}: "attack" is missing. Give a list of steps.`);
     if (f.terms !== undefined && !(Array.isArray(f.terms) && f.terms.every((t) => isText(t?.term) && isText(t?.meaning)))) errors.push(`${tag}: "terms" must be a list of { "term", "meaning" }.`);
     for (const key of ['example', 'careful']) if (f.fix?.[key] !== undefined && !isText(f.fix[key])) errors.push(`${tag}: "fix.${key}" must be text. Leave it out when there is nothing to say.`);
-    if (f.fix_first !== undefined && !(Array.isArray(f.fix_first) && f.fix_first.every((id) => id !== f.id && doc.findings.some((o) => o?.id === id && o.status !== 'rejected')))) errors.push(`${tag}: "fix_first" must be a list of ids of other findings in this report.`);
+    const isOther = (id) => id !== f.id && doc.findings.some((o) => o?.id === id && o.status !== 'rejected');
+    if (f.worse_with !== undefined && !(Array.isArray(f.worse_with) && f.worse_with.every((w) => isOther(w?.id) && isText(w.how)))) errors.push(`${tag}: "worse_with" must be a list of { "id", "how" }, with ids of other findings in this report.`);
+    if (f.fix_first !== undefined && !(Array.isArray(f.fix_first) && f.fix_first.every(isOther))) errors.push(`${tag}: "fix_first" must be a list of ids of other findings in this report.`);
     if (!isTextList(f.fix?.steps)) errors.push(`${tag}: "fix.steps" needs at least one step.`);
     if (!isText(f.fix?.verify)) errors.push(`${tag}: "fix.verify" is missing. Say how to prove it is fixed.`);
     if (!Array.isArray(f.locations) || !f.locations.length) errors.push(`${tag}: needs at least one location.`);

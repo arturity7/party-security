@@ -57,7 +57,7 @@ The command is then `/bouncer`. Use `.claude/` inside a project instead of `~/.c
   <img src="docs/assets/report.png" alt="Report for the demo app, with the verdict BLOCKED in large letters, a short summary and a list of all problems with their level." width="760">
 </p>
 
-You do not need to know about security to read it. Each problem starts with a short version in plain words. Then it shows the code, the attack step by step and the fix:
+You do not need to know about security to read it. Each problem starts with a short version in plain words. Then it shows the code, the attack step by step and the fix. When one problem makes another one worse, it says so and tells you which to fix first:
 
 <p align="center">
   <img src="docs/assets/finding.png" alt="One problem from the demo report: a short version in plain words, the code, how it gets abused in three steps, what it costs, why it is critical, a word explained, the fix with an example, and how to prove it." width="760">

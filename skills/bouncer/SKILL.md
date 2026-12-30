@@ -84,6 +84,15 @@ Merge duplicates: one root cause is one finding with several locations. Then sen
 
 Use their answers as they are: `confirmed`, `needs_review` or `rejected`, with their corrected severity. Do not turn a `needs_review` into `confirmed` because it sounds serious. Check low findings yourself by reading the code again.
 
+Now put all findings side by side, the low ones too. **Does one give an attacker what another one needs?** Common pairs:
+
+- a token or key that can read the place where another secret is kept, such as the repository, a bucket or the CI;
+- a script that runs in the page, and a session that a script can read;
+- an upload that keeps its name, and a folder that runs or serves it;
+- a list that shows ids, and a page that opens any id.
+
+Read the code of both ends before you claim it. Then write it in `worse_with`, and rate each finding by what it opens together with the other: a "low" that hands over the keys is not low. When a level goes up to medium or higher, send the pair to a `head-bouncer`. Also think about the order. A new key is of no use while another finding still lets people read it, so that finding goes in `fix_first`.
+
 Then go through the `critical` and `high` leads in `leads.json`. Each one needs an answer: a finding, or a rejected entry that says why it is harmless. Name the lead's `rule` in the `leads` field of that entry, and put its exact file and line in `locations`. One entry can answer several leads if it lists the line of each. Also look at every file and folder in `not_scanned`. The report script checks both.
 
 ### 5. Write it down

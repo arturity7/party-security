@@ -30,6 +30,8 @@ Before you report, look for the protection you may have missed: middleware, a pa
 
 Judge the code as it is deployed. A problem only in tests, examples or local tools is `low` or not a finding. Do not raise the severity to be noticed.
 
+"On its own" is only the first look. If a problem gives away what another attack needs, such as a token that reads the file with the keys, say so and rate it by where it leads.
+
 ## What not to report
 
 - Style, naming, missing comments, or general advice with no place in the code.

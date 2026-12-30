@@ -14,7 +14,7 @@ For each candidate:
 1. Open the cited files. Does the code say what the claim says, at that line?
 2. Walk the path yourself, from the input to the damage. Check each step.
 3. Look for the thing that stops it: middleware, a parent router, a schema, framework defaults, an ORM, a database policy, a type that cannot hold the bad value, code that never runs in production.
-4. Check the severity against the table. Who can really do this, and what do they really get?
+4. Check the severity against the table. Who can really do this, and what do they really get? When two candidates are said to help each other, walk from the first to the second in the code: does what the first one gives really open the second? If not, rate each one alone.
 
 Then give one verdict:
 

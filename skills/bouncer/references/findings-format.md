@@ -71,12 +71,13 @@ Each finding has two readers, and both need all of it:
 | `attack` | A list with one action per step, from the first click to the damage. Say what the attacker sees. No ready-made exploit |
 | `impact` | What is lost, for whom, and how much of it |
 | `severity_reason` | Who can do it, what they need first, and why it is not one level higher or lower |
+| `worse_with` | Optional. Findings that make this one worse: `[{ "id": "PS-3", "how": "The token in PS-3 reads the file that has this key." }]`. Write it in one of the two, the report shows it in both |
 | `terms` | Optional. Technical words that you could not avoid, each explained in one sentence. Explain a word once, in the first finding that uses it |
 | `fix.steps` | One change per step: the file, the change, and why it helps. Include other places with the same mistake |
 | `fix.example` | A few lines in the style of this project that show the central change. Expected for `critical` and `high`. Leave it out when the steps say it all |
 | `fix.careful` | What the fix can break, such as screens, scripts or data that depend on the old behaviour. Leave it out if you found nothing |
 | `fix.verify` | An action and the expected result, and one thing that must still work |
-| `fix_first` | Optional. Ids of findings that this fix builds on |
+| `fix_first` | Optional. Ids of findings that have to be fixed before this one, or this fix does not hold. The fix plan follows this order |
 
 More detail means more facts, not more words. A `low` finding needs one sentence per field. Do not repeat a field in another one, and do not guess: if you did not read it, say so.
 
