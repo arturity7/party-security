@@ -38,6 +38,7 @@ On macOS and Linux, also run `chmod +x .git/hooks/pre-push`.
 | The review came with the project, was made on another computer or was edited | Push stops |
 | No review, or the push has a commit that was not reviewed, on any branch | Push stops |
 | The review included uncommitted changes, or the code changed while it ran | Push stops. Commit and review again |
+| There is a submodule | Its files are not scanned, so look at it in the review or the verdict is `CONDITIONAL` at best. A deploy stops when files in it changed |
 | The review used `--diff` | Push stops, because older problems were not looked at. With `--allow-diff` the verdict counts |
 
 `git push --no-verify` skips every hook. The gate is there to remind you, not to lock you out. A program that runs as you can still fool it.

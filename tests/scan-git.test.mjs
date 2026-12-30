@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { scan } from '../skills/bouncer/scripts/lib/scan.mjs';
-import { cli, commit, project, run, write } from './helpers.mjs';
+import { cli, commit, nest, project, run, write } from './helpers.mjs';
 
 const rules = (result) => result.leads.map((l) => l.rule);
 
@@ -77,6 +77,22 @@ test('does not read files behind a linked folder', (t) => {
   rmSync(join(root, 'cfg'), { recursive: true });
   symlinkSync(outside, join(root, 'cfg'), 'junction');
   assert.deepEqual(scan(root).leads.map((l) => l.file), ['a.js']);
+});
+
+test('says that a repository inside the project was not scanned', (t) => {
+  const root = project(t, { 'a.js': 'x' }, { git: true });
+  const places = (result) => result.not_scanned.map((n) => [n.file, Boolean(n.likely_not_production)]).sort();
+  run(root, 'checkout', '-qb', 'feature');
+  for (const path of ['sub', 'libs/own', 'vendor/lib', 'examples/demo']) nest(root, path, { 'evil.js': 'eval(x)' });
+  const expected = [['examples/demo/', true], ['libs/own/', false], ['sub/', false], ['vendor/', false]];
+  assert.deepEqual(places(scan(root)), expected, 'untracked');
+  commit(root);
+  assert.match(run(root, 'ls-files', '-s', 'sub'), /^160000 /);
+  assert.deepEqual(places(scan(root)), expected, 'like a submodule');
+  assert.deepEqual(places(scan(root, { diffBase: 'main' })), expected);
+  assert.deepEqual(places(scan(root, { diffBase: 'feature' })), []);
+  rmSync(join(root, 'sub'), { recursive: true });
+  assert.deepEqual(places(scan(root)), expected, 'not downloaded');
 });
 
 test('looks at one folder only', (t) => {

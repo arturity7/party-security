@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { cli, cliWith, commit, doc, project, reviewed, run, save, write } from './helpers.mjs';
+import { cli, cliWith, commit, doc, nest, project, reviewed, run, save, write } from './helpers.mjs';
 
 test('gate: every pushed commit must be the reviewed one', (t) => {
   const root = reviewed(t);
@@ -35,6 +35,32 @@ test('gate: the verdict belongs to the code that was scanned', (t) => {
   assert.equal(cli('report.mjs', root).code, 0);
   assert.match(readFileSync(join(root, '.party-security', 'report.md'), 'utf8'), /changed during the review/);
   assert.match(cli('gate.mjs', root).out, /changed while/);
+});
+
+test('gate: a deploy notices changes inside a submodule', (t) => {
+  const root = project(t, { 'app.js': 'one\n' }, { git: true });
+  nest(root, 'libs/sub', { 'b.js': 'one\n' });
+  nest(root, 'libs/sub/deep', { 'c.js': 'one\n' });
+  commit(join(root, 'libs/sub'));
+  commit(root);
+  save(root, doc());
+  assert.equal(cli('report.mjs', root).code, 0);
+  const out = () => cli('gate.mjs', root).out;
+  assert.match(out(), /Come on in/);
+  for (const [name, text] of [['b.js', 'eval(x)\n'], ['new.js', 'eval(x)\n'], ['deep/c.js', 'eval(x)\n']]) {
+    write(join(root, 'libs/sub'), { [name]: text });
+    assert.match(out(), /nobody reviewed/, name);
+    if (name === 'new.js') rmSync(join(root, 'libs/sub', name));
+    else write(join(root, 'libs/sub'), { [name]: 'one\n' });
+    assert.match(out(), /Come on in/, name);
+  }
+  run(join(root, 'libs/sub'), 'config', 'filter.x.clean', 'cat');
+  assert.match(out(), /not clear/, 'a filter in the submodule');
+  rmSync(join(root, 'libs/sub'), { recursive: true });
+  mkdirSync(join(root, 'libs/sub'));
+  assert.match(out(), /Come on in/, 'not downloaded');
+  write(root, { 'libs/sub/b.js': 'eval(x)\n' });
+  assert.doesNotMatch(out(), /Come on in/, 'files without a repository');
 });
 
 test('gate: git settings cannot hide a change', (t) => {

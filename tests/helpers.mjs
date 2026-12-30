@@ -57,6 +57,13 @@ export const doc = (findings = [], extra = {}) => ({
   coverage: CHECKPOINT_IDS.map((checkpoint) => ({ checkpoint, status: 'checked', notes: '' })), findings, ...extra,
 });
 
+/** Puts a repository of its own in "path", with these files. */
+export function nest(root, path, files) {
+  write(join(root, path), files);
+  run(join(root, path), 'init', '-q', '--template=', '-b', 'main');
+  commit(join(root, path));
+}
+
 /** A project whose git settings start a program that leaves a file named "ran". */
 export function trap(t, configure) {
   const root = project(t, { 'a.js': 'one\n', '.gitattributes': '* filter=evil\n' }, { git: true });

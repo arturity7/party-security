@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { snapshot } from '../skills/bouncer/scripts/lib/repo.mjs';
 import { scan } from '../skills/bouncer/scripts/lib/scan.mjs';
-import { commit, project, run, survives, write } from './helpers.mjs';
+import { commit, nest, project, run, survives, write } from './helpers.mjs';
 
 test('a git.exe inside the project is not the git we run', (t) => {
   if (process.platform !== 'win32') return t.skip('Windows only');
@@ -26,10 +26,8 @@ const TRAPS = {
     chmodSync(join(root, '.git/hooks/post-index-change'), 0o755);
   },
   'filter in the config of a nested repository': (root, command) => {
-    write(root, { 'nested/b.js': 'one\n', 'nested/.gitattributes': '* filter=evil\n' });
+    nest(root, 'nested', { 'b.js': 'one\n', '.gitattributes': '* filter=evil\n' });
     const nested = join(root, 'nested');
-    run(nested, 'init', '-q', '--template=', '-b', 'main');
-    commit(nested);
     commit(root); // the outer repository now tracks it like a submodule
     run(nested, 'config', 'filter.evil.clean', command);
     write(nested, { 'b.js': 'two\n' });

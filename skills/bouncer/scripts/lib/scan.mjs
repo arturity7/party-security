@@ -156,16 +156,20 @@ function usedByApp(root, imports, allFiles) {
 export const isSerious = (lead) => RANK[lead.severity] >= RANK.high && !lead.likely_not_production;
 
 export function scan(root, { diffBase = null } = {}) {
-  const { files: allFiles, leftOut, tracked } = listFiles(root);
+  const { files: allFiles, leftOut, nested, tracked } = listFiles(root);
   const only = diffBase ? changedFiles(root, diffBase) : null;
-  const files = only ? allFiles.filter((f) => only.has(f)) : allFiles;
+  const inScope = (f) => !only || only.has(f) || (f.endsWith('/') && only.has(f.slice(0, -1)));
+  const files = allFiles.filter(inScope);
 
   const byRule = new Map();
   const imports = new Map(); // file -> the project files it names in import or require
   const notScanned = [];
   // Usually copies of other people's code, but a project can keep its own code there.
-  for (const [folder, count] of byFolder(only ? leftOut.filter((f) => only.has(f)) : leftOut)) {
+  for (const [folder, count] of byFolder(leftOut.filter(inScope))) {
     notScanned.push({ file: folder, reason: `folder left out by its name${count ? `, with ${count} file(s) that git does not ignore` : ''}`, ...context(folder) });
+  }
+  for (const folder of nested.filter(inScope)) {
+    notScanned.push({ file: folder, reason: 'a Git repository of its own, such as a submodule', ...context(folder) });
   }
   const add = (lead) => {
     if (!byRule.has(lead.rule)) byRule.set(lead.rule, []);

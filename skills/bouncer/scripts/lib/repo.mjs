@@ -85,19 +85,24 @@ function walk(root, dir = root, found = { files: [], leftOut: [] }) {
   return found;
 }
 
+/** Folders that this repository records as a submodule. Git lists only their name, never what is in them. */
+const submodules = (root) => (git(root, ['ls-files', '-s', '-z']) ?? '').split('\0').filter((line) => line.startsWith('160000 ')).map((line) => line.slice(line.indexOf('\t') + 1));
+
 /**
  * Project files (tracked + untracked, minus gitignored), which of them git tracks,
  * and the files in folders that the scan leaves out. Without git, "leftOut" has
- * only the names of those folders.
+ * only the names of those folders. "nested" has the folders that are a repository
+ * of their own, such as a submodule.
  */
 export function listFiles(root) {
   const tracked = git(root, ['ls-files', '-z']);
-  if (tracked === null) return { ...walk(root), tracked: null };
+  if (tracked === null) return { ...walk(root), nested: [], tracked: null };
   const isReal = realFiles(root);
   const all = git(root, ['ls-files', '-z', '-c', '-o', '--exclude-standard']) ?? tracked;
-  const paths = [...new Set(all.split('\0').filter(Boolean))];
+  const modules = new Set(submodules(root));
+  const paths = [...new Set(all.split('\0').filter(Boolean).map((path) => (modules.has(path) ? `${path}/` : path)))]; // an untracked repository already ends in "/"
   const files = paths.filter((f) => !leftOutFolder(f) && isReal(f));
-  return { files, leftOut: paths.filter(leftOutFolder), tracked: new Set(tracked.split('\0').filter(Boolean)) };
+  return { files, leftOut: paths.filter(leftOutFolder), nested: paths.filter((f) => f.endsWith('/') && !leftOutFolder(f)), tracked: new Set(tracked.split('\0').filter(Boolean)) };
 }
 
 /** Groups the paths that listFiles() left out: folder -> number of files. */
@@ -124,9 +129,29 @@ function hasHiddenFiles(root) {
   return list === null || list.split('\0').some((line) => /^[a-z]/.test(line) || (line[0] === 'S' && existsSync(join(root, line.slice(2)))));
 }
 
+/**
+ * The status of the project says when a submodule is on another commit, but not
+ * when its files changed: for that git would start programs named in the settings
+ * of the submodule. So each one gets the same careful look as the project.
+ */
+function submoduleDirty(root, path) {
+  const folder = join(root, path);
+  try {
+    if (!existsSync(folder) || !readdirSync(folder).length) return false; // not downloaded
+    const real = realpathSync.native(folder);
+    if (relative(join(realpathSync.native(root), path), real) !== '') return null; // a link
+    const top = git(folder, ['rev-parse', '--show-toplevel'])?.trim();
+    return top && relative(realpathSync.native(top), real) === '' ? snapshot(folder).dirty : null;
+  } catch {
+    return null;
+  }
+}
+
 /** dirty: true, false, or null when it is not known. */
 export function snapshot(root) {
   const commit = git(root, ['rev-parse', 'HEAD'])?.trim() || null;
   const status = canCompareFiles(root) && !hasHiddenFiles(root) ? git(root, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=dirty']) : null;
-  return { commit, dirty: status === null ? null : status.trim() !== '' };
+  if (status === null || status.trim()) return { commit, dirty: status && true };
+  const inside = submodules(root).map((path) => submoduleDirty(root, path));
+  return { commit, dirty: inside.includes(true) || (inside.includes(null) ? null : false) };
 }
