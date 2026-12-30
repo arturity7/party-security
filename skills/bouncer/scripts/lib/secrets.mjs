@@ -173,6 +173,28 @@ function maskUnquoted(match, text) {
   return `${name}${separator}${mask(value)}${rest.slice(value.length)}`;
 }
 
+// The value starts on a line below the name: "password: |" in YAML, or three quotes.
+const BLOCK_NAME = /^([ \t]{0,200})(?:-[ \t]{1,20})?["']?([\w.-]{1,80})["']?[ \t]{0,5}:[ \t]{0,5}(?:![\w!/.:-]{0,80}[ \t]{1,5})?([|>][+\d-]{0,2})?[ \t]{0,20}(?:#.{0,500})?\r?$/;
+const TRIPLE_RE = /(?<![\w.-])([\w.-]{1,80})(["']?[\])]?\s{0,5}[:=]\s{0,5}[a-z]{0,2})("""|''')([\s\S]*?)(\3|$)/gi;
+
+function maskBlocks(text) {
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length - 1; i += 1) {
+    const [, margin, name, block] = BLOCK_NAME.exec(lines[i]) ?? [];
+    if (!name || !isSecretName(name)) continue;
+    for (let next = i + 1; next < lines.length; next += 1) {
+      const [, space, value, end] = /^([ \t]*)(.*?)(\r?)$/s.exec(lines[next]);
+      if (!value) continue;
+      if (space.length <= margin.length) break;
+      // Without "|" or ">" this is only a value when it is one word, and not another name or code.
+      if (!block && (!/^["']?[^\s"'#]+["']?(?:\s+#.*)?$/.test(value) || /:$|^[A-Za-z_$][\w$]*(?:\?\.|[.([])/.test(value))) break;
+      lines[next] = space + hide(value) + end;
+      if (!block) break;
+    }
+  }
+  return lines.join('\n').replace(TRIPLE_RE, (match, name, separator, quotes, value, end) => (isSecretName(name) && value.trim() ? `${name}${separator}${quotes}${hide(value)}${end}` : match));
+}
+
 // Places where a secret has no "name = value" shape. The last group is the secret.
 const NAMED_ELSEWHERE = [
   /()()(\blogin\s+\S{1,100}\s+(?:password|account)\s+)(\S{1,500})/gi, // .netrc
@@ -203,7 +225,7 @@ export function redact(text) {
   let out = String(text).replace(PRIVATE_KEY_RE, '$1 [masked]');
   for (const { id, re } of SECRET_PATTERNS) if (id !== 'private-key') out = out.replace(re, maskToken);
   out = out.replace(URL_RE, (match, start, value) => (isHarmless(value) || isMasked(value) ? match : `${start}${mask(value)}@`));
-  out = maskPairs(maskPairs(out, QUOTED_RE, maskQuoted), UNQUOTED_RE, maskUnquoted);
+  out = maskPairs(maskPairs(maskBlocks(out), QUOTED_RE, maskQuoted), UNQUOTED_RE, maskUnquoted);
   for (const re of NAMED_ELSEWHERE) {
     out = out.replace(re, (match, _, start, name, value) => {
       if (!start) return `${name}${hide(value)}`;

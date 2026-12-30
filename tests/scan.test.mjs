@@ -233,6 +233,8 @@ test('hides secrets in every common shape', () => {
       `dbPass: "${pw}"`, `pwd = "${pw}"`, `Server=x;Pwd=${pw};`, `api-key: ${pw}`, `x-api-key: ${pw}`, `ENCRYPTION_KEY=${pw}`, `MASTER_KEY: ${pw}`, `auth = '${pw}'`,
       `Error: password=${pw}`, `user.setPassword("${pw}")`, `setApiKey('${pw}')`, `auth.key = "${pw}"`, `setDbPwd("${pw}")`, `config["password"] = "${pw}"`, `os.getenv("DB_PASSWORD", "${pw}")`, `machine h login u password ${pw}`, `curl -u bob:${pw} https://x`, `mysql --password ${pw} db`,
       `CREATE USER a IDENTIFIED BY '${pw}'`, `<password>${pw}</password>`, `<add key="DbPassword" value="${pw}" />`, `- name: DB_PASSWORD\n  value: ${pw}`, `The password is ${pw}`, `Authorization: Token ${pw}`,
+      `password: |\n  ${pw}`, `  db_password: >-\n\n    ${pw}\n  host: db`, `- secret: |2-  # main\r\n    first\r\n    ${pw}\r\n`, `token: !!binary |\n  ${pw}`, `"apiKey":\n    ${pw}`, `password:\n  "${pw}"  # main`,
+      `PASSWORD = """\n${pw}\n"""`, `secret = '''${pw}`,
       `const jwtSecret = process.env.JWT || "x"; const password = "${pw}"`, `JWT_SECRET || '${pw}'`, `"password": "${pw}"`,
     ],
     [word]: [`DB_PASSWORD=${word}`, `user: bob\npassword: ${word}\nhost: db`, `Server=db;Password=${word};`],
@@ -284,6 +286,7 @@ test('leaves code and sentences readable', () => {
     'author: Bob2', 'bypass = check1', 'Reviewed commit 053ca31c57ccb0a05c33d58cc0ca7e0be5a87f5f.', 'src/components/UserProfile2/getServerSidePropsForUserProfile.js', 'http://localhost:3000/pkg@1.2.3',
     'docker run -u 1000:1000 app', 'The password is stored in plain text.', 'Hash the password with argon2 first.', 'run_id 3f0c6a52-7f0e-4f53-9f0b-2d8f5a1c9e77', '--auth none', 'key: value1', "createHash('md5').update(password).digest('hex')", "auth.post('/signup', handler)", "const { password, role = 'guest' } = req.body;", 'Names such as `app.SECRET`, `jwt_secret` or `Db_Password`.',
     'To pass `--untracked-files=normal`, change `snapshot`.', "setHeader('Allow-Credentials', 'true')", 'Use `curl -u user:pass`, not this.', 'primary key = id1',
+    'auth:\n  user: bob\n  port: 1', 'credentials:\n  - name: a', 'secret:\n  nested:\n    a: 1', 'password:\r\n    req.body.password,\r\n', 'description: |\n  Two words\n', 'password: |\n  ${DB_PASSWORD}\n', 'doc = """\nHow it works.\n"""',
   ]) assert.equal(redact(text), text);
   for (const text of ['See `secrets.mjs:20-24`.', 'secrets.mjs:1-20,30-32', 'lib/token.js:10,12']) assert.equal(redact(text), text);
   for (const text of ['db.secret:1234-5678', 'password: 1234-5678', 'secrets.mjs:123456-7890']) assert.notEqual(redact(text), text, text);
@@ -291,7 +294,7 @@ test('leaves code and sentences readable', () => {
 
 test('masking stays fast on a hostile text', () => {
   const start = Date.now();
-  for (const piece of ['password', 'password=', 'password: ', 'a:', 'Bearer ', 'token"  ', 'x://:', 'secret || ', '://a:b', 'login a password ', '<a>', 'name: a value: ', '--a ', '-u a:', 'aA1', fake.pem('BEGIN')]) redact(piece.repeat(20_000));
+  for (const piece of ['password', 'password=', 'password: ', 'a:', 'Bearer ', 'token"  ', 'x://:', 'secret || ', '://a:b', 'login a password ', '<a>', 'name: a value: ', '--a ', '-u a:', 'aA1', 'password: |\n', 'password:\n ', 'password:\n\n', 'password = """', "a='''b",  fake.pem('BEGIN')]) redact(piece.repeat(20_000));
   assert.ok(Date.now() - start < 5_000, `took ${Date.now() - start} ms`);
 });
 
