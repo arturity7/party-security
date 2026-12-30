@@ -77,4 +77,4 @@ claude plugin marketplace update party-security
 claude plugin update party-security@party-security
 ```
 
-Then start a new conversation. If you use [the gate](gate.md), update its copy of the scripts too, and run a new review.
+Then start a new conversation: one that was already open keeps using the old version. If you use [the gate](gate.md), update its copy of the scripts too, and run a new review.
