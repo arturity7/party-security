@@ -5,7 +5,7 @@ import { evaluate, isPrivateAddress, normaliseDomain, pinnedLookup, request } fr
 import { cli } from './helpers.mjs';
 
 const good = {
-  txt: ['v=spf1 include:_spf.example.com -all'], dmarc: ['v=DMARC1; p=reject'], caa: [{}], dnssec: true, certDays: 60,
+  txt: ['v=spf1 include:_spf.example.com -all'], dmarc: ['v=DMARC1; p=reject'], caa: [{}], dnssec: true, cert: { days: 60, problem: null },
   https: { status: 200, headers: { 'strict-transport-security': 'max-age=31536000', 'content-security-policy': "default-src 'self'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff' }, cookies: ['s=1; Secure; HttpOnly; SameSite=Lax'] },
   http: { status: 301, headers: { location: 'https://example.com/' } },
 };
@@ -26,14 +26,23 @@ test('email and DNS problems', () => {
 test('web problems', () => {
   assert.equal(status({ http: { status: 200, headers: {} } }, 'http-redirect'), 'warn');
   assert.equal(status({ http: null }, 'http-redirect'), 'ok');
-  assert.equal(status({ certDays: -1 }, 'certificate'), 'fail');
+  assert.equal(status({ cert: { days: -1, problem: 'CERT_HAS_EXPIRED' } }, 'certificate'), 'fail');
+  assert.equal(status({ cert: { days: 5, problem: null } }, 'certificate'), 'warn');
   assert.equal(status({ https: { ...good.https, headers: {} } }, 'csp'), 'warn');
   assert.equal(status({ https: { ...good.https, cookies: ['s=1'] } }, 'cookie'), 'info');
 });
 
+test('a certificate that nobody accepts is not "ok"', () => {
+  for (const problem of ['DEPTH_ZERO_SELF_SIGNED_CERT', 'ERR_TLS_CERT_ALTNAME_INVALID']) {
+    const facts = { cert: { days: 90, problem }, https: { error: problem } };
+    assert.deepEqual([status(facts, 'certificate'), status(facts, 'https')], ['fail', 'fail'], problem);
+    assert.equal(status({ ...facts, cert: { error: 'ECONNRESET' } }, 'https'), 'fail', 'the second look failed');
+  }
+});
+
 test('a failed lookup is "unknown", never "missing"', () => {
   const error = { error: 'ETIMEOUT' };
-  const checks = evaluate({ txt: error, dmarc: error, caa: error, dnssec: error, https: error, http: error, certDays: error });
+  const checks = evaluate({ txt: error, dmarc: error, caa: error, dnssec: error, https: error, http: error, cert: error });
   assert.ok(checks.length >= 7 && checks.every((c) => c.status === 'unknown'));
 });
 

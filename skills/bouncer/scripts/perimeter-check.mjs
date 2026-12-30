@@ -23,13 +23,14 @@ async function records(query) {
   }
 }
 
-const certDays = (host, lookup) => new Promise((done, fail) => {
-  // Read-only look at the expiry date of any certificate, including an invalid one.
+const certificate = (host, lookup) => new Promise((done, fail) => {
+  // Read-only look at any certificate, including an invalid one: its expiry date, and why it is not accepted.
   // No data is sent over this connection.
   const socket = connect({ host, port: 443, lookup, servername: host, rejectUnauthorized: false, timeout: TIMEOUT }, () => {
     const { valid_to: end } = socket.getPeerCertificate();
+    const problem = socket.authorized ? null : String(socket.authorizationError?.code ?? socket.authorizationError ?? 'unknown reason');
     socket.destroy();
-    done(end ? Math.floor((Date.parse(end) - Date.now()) / 86_400_000) : null);
+    done(end ? { days: Math.floor((Date.parse(end) - Date.now()) / 86_400_000), problem } : null);
   });
   socket.on('timeout', () => socket.destroy(new Error('timeout')));
   socket.on('error', fail);
@@ -60,16 +61,16 @@ async function findDmarc(domain) {
 async function collect(domain) {
   const lookup = await pinnedLookup(domain);
   const settle = (promise) => promise.catch((error) => ({ error: error.code ?? error.message }));
-  const [txt, dmarc, caa, dnssec, https, http, days] = await Promise.all([
+  const [txt, dmarc, caa, dnssec, https, http, cert] = await Promise.all([
     settle(records(resolveTxt(domain)).then(flat)),
     settle(findDmarc(domain)),
     settle(records(resolveCaa(domain))),
     settle(isSigned(domain)),
     settle(request(`https://${domain}/`, lookup, TIMEOUT)),
     settle(request(`http://${domain}/`, lookup, TIMEOUT)),
-    settle(certDays(domain, lookup)),
+    settle(certificate(domain, lookup)),
   ]);
-  return { txt, dmarc, caa, dnssec, https, http, certDays: days };
+  return { txt, dmarc, caa, dnssec, https, http, cert };
 }
 
 async function main(argv) {

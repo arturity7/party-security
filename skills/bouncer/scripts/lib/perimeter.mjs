@@ -83,7 +83,10 @@ export function evaluate(facts) {
     if (facts.dnssec) add('dnssec', 'ok', 'The zone is signed.');
     else add('dnssec', 'info', 'DNSSEC is off: DNS answers are not signed.');
   }
-  if (!unknown('https', facts.https)) {
+  // Something answers, but with a certificate that a browser stops at. An expired one has its own message below.
+  const refused = facts.cert?.problem ?? (/CERT|SELF_SIGNED|UNABLE_TO_/.test(facts.https?.error) ? facts.https.error : null);
+  if (refused && facts.https?.error) add('https', 'fail', `Visitors get a warning instead of the site: the certificate is not accepted (${refused}).`);
+  else if (!unknown('https', facts.https)) {
     if (!facts.https) add('https', 'fail', 'No answer over HTTPS.');
     else {
       const { status, headers, cookies } = facts.https;
@@ -111,8 +114,11 @@ export function evaluate(facts) {
     else if (facts.http.status >= 300 && facts.http.status < 400 && /^https:/i.test(facts.http.headers.location ?? '')) add('http-redirect', 'ok', 'HTTP redirects to HTTPS.');
     else add('http-redirect', 'warn', 'Plain HTTP does not redirect to HTTPS.');
   }
-  if (facts.certDays !== null && !unknown('certificate', facts.certDays)) {
-    add('certificate', facts.certDays < 0 ? 'fail' : facts.certDays < 14 ? 'warn' : 'ok', `Certificate expires in ${facts.certDays} days.`);
+  if (facts.cert && !unknown('certificate', facts.cert)) {
+    const { days } = facts.cert;
+    if (days < 0) add('certificate', 'fail', `The certificate expired ${-days} day(s) ago.`);
+    else if (refused) add('certificate', 'fail', `The certificate is not accepted (${refused}). It may be self-signed, made for another domain, or sent without its chain.`);
+    else add('certificate', days < 14 ? 'warn' : 'ok', `Certificate expires in ${days} days.`);
   }
   return checks;
 }
