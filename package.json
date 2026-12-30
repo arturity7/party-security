@@ -1,6 +1,6 @@
 {
   "name": "party-security",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "A bouncer for your codebase. No dependencies: this file only holds the test command.",
   "license": "MIT",
