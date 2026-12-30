@@ -2,6 +2,7 @@
 
 import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix } from 'node:path';
+import { importedPaths } from './imports.mjs';
 import { byFolder, changedFiles, git, listFiles } from './repo.mjs';
 import { SECRET_PATTERNS, assignedSecrets, jwtRole, mask, maskToken, redact } from './secrets.mjs';
 
@@ -105,11 +106,10 @@ function snippet(content, { re, endsInSecret }) {
   return redact(safe.trim()).slice(0, 200);
 }
 
-const IMPORT = /(?:\bfrom|\bimport|\brequire\(|\bimport\()\s{0,5}["'`](\.{1,2}\/[^"'`\n]{1,300})["'`]/g;
-
 // Files that start other files: install scripts, containers, CI and shell scripts.
 const STARTS_FILES = /(?:^|\/)(?:package\.json|(?:[\w.-]+\.)?Dockerfile[^/]*|Makefile|Procfile|(?:docker-)?compose[\w.-]*\.ya?ml|\.gitlab-ci\.yml)$|(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$|\.(?:sh|ps1|bat|cmd)$/i;
 const TEST_NAME = /test|spec|lint|e2e|coverage/i;
+const TEST_CODE = /(?:^|\/)(?:test_[^/]*|conftest)\.py$|_test\.(?:py|go)$|_(?:spec|test)\.rb$/i;
 const TEST_FILE = /^(?:tests?|specs?|fixtures?|mocks?)\/|(?:^|\/)__(?:tests|mocks|fixtures)__\/|\.(?:test|spec)\.\w+$/i;
 
 /** Paths that this file starts or ships. Running tests in CI is normal, so that does not count. */
@@ -129,6 +129,7 @@ function startedPaths(root, file) {
   return (text.match(/[\w@.\\/-]{3,300}/g) ?? [])
     .map((word) => word.replace(/\\+/g, '/'))
     .filter((path) => /[./]/.test(path))
+    .flatMap((path) => (/^[a-z_]\w*(?:\.\w+)+$/i.test(path) ? [path, path.replace(/\./g, '/')] : [path])) // "gunicorn examples.app:app"
     .flatMap((path) => [posix.join(posix.dirname(file), path), posix.normalize(path)])
     .filter((path) => NOT_PRODUCTION.test(path) && !/\.md$/i.test(path) && (own || !TEST_FILE.test(path)));
 }
@@ -136,17 +137,21 @@ function startedPaths(root, file) {
 /** Files in test, docs and example folders that real code imports or starts, also through each other. */
 function usedByApp(root, imports, allFiles) {
   const present = new Set(allFiles);
-  const endings = ['', '.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte', '/index.js', '/index.ts', '/index.jsx', '/index.tsx', '/index.mjs'];
-  const find = (path) => endings.map((e) => path + e).find((f) => present.has(f)) ?? endings.map((e) => path.replace(/\.[cm]?jsx?$/, '') + e).find((f) => present.has(f)); // "./a.js" can be a.ts
-  const queue = [...imports.keys()].filter((file) => !NOT_PRODUCTION.test(file));
+  const endings = ['', '.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte', '/index.js', '/index.ts', '/index.jsx', '/index.tsx', '/index.mjs', '.py', '/__init__.py', '/__main__.py', '.rb', '.php'];
+  const goFiles = Map.groupBy(allFiles.filter((f) => /(?<!_test)\.go$/.test(f)), (f) => `${posix.dirname(f)}/`);
+  const find = (path) => {
+    if (path.endsWith('/')) return goFiles.get(path) ?? [];
+    const file = endings.map((e) => path + e).find((f) => present.has(f)) ?? endings.map((e) => path.replace(/\.[cm]?jsx?$/, '') + e).find((f) => present.has(f)); // "./a.js" can be a.ts
+    return file ? [file] : [];
+  };
+  const queue = [...imports.keys()].filter((file) => !NOT_PRODUCTION.test(file) && !TEST_CODE.test(file));
   for (const file of allFiles.filter((f) => STARTS_FILES.test(f) && !NOT_PRODUCTION.test(f))) {
-    queue.push(...startedPaths(root, file).map(find).filter(Boolean));
+    queue.push(...startedPaths(root, file).flatMap(find));
   }
   const seen = new Set(queue);
   for (const file of queue) { // grows while we go through it
     for (const path of imports.get(file) ?? []) {
-      const target = find(path);
-      if (target && !seen.has(target)) { seen.add(target); queue.push(target); }
+      for (const target of find(path)) if (!seen.has(target)) { seen.add(target); queue.push(target); }
     }
   }
   return seen;
@@ -203,7 +208,7 @@ export function scan(root, { diffBase = null } = {}) {
       if (CODE.test(file) || TEXT.test(file)) notScanned.push({ file, reason: 'has zero bytes, so it is not plain text', ...context(file) });
       continue;
     }
-    if (JS.test(file)) imports.set(file, [...text.matchAll(IMPORT)].map((m) => posix.join(posix.dirname(file), m[1])));
+    if (CODE.test(file)) imports.set(file, importedPaths(file, text));
     if (/@supabase\/|\bsupabase\b.{0,300}\bcreateClient\b/.test(text)) usesSupabase = true;
 
     text.split(/\r?\n/).forEach((content, index) => {

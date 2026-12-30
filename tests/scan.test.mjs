@@ -138,6 +138,17 @@ test('finishes quickly on hostile files of every kind', (t) => {
   assert.ok(Date.now() - start < 10_000, `took ${Date.now() - start} ms`); // one bad pattern takes that long alone
 });
 
+test('finishes quickly on hostile imports', (t) => {
+  const fill = (unit) => unit.repeat(Math.floor(300_000 / unit.length));
+  const units = { py: ['import a,', 'from . import (', 'from a import b,'], go: ['"a/b/c/d"\n', 'import '], rb: ["require 'a"], php: ['include '], js: ['from "a/'] };
+  const many = Array.from({ length: 40_000 }, (_, i) => `a${i}`).join(',');
+  const files = Object.fromEntries(Object.entries(units).flatMap(([ext, list]) => list.map((unit, i) => [`f${i}.${ext}`, fill(unit)])));
+  const root = project(t, { ...files, 'many.py': `from x import (${many})\nimport ${many}`, 'examples/a.py': 'x' });
+  const start = Date.now();
+  scan(root);
+  assert.ok(Date.now() - start < 10_000, `took ${Date.now() - start} ms`);
+});
+
 test('still finds what the faster patterns look for', (t) => {
   const root = project(t, { 'a.js': `x = "${fake.jwt('service_role')}"`, 'b.js': "const supabase = createClient(url, key)", 'm.sql': 'create table a (id int);', Dockerfile: 'FROM x\n  USER app\n', 'x/Dockerfile': 'FROM x\nUSER root\n' });
   assert.deepEqual(scan(root).leads.map((l) => `${l.rule} ${l.file}`).sort(), ['docker-root x/Dockerfile', 'secret:jwt a.js', 'supabase-no-rls m.sql']);
@@ -296,6 +307,28 @@ test('code at the end of a very long line is found, without showing the line', (
   assert.deepEqual(leads.filter((l) => l.rule === 'dynamic-code').map((l) => l.file), ['a.js', 'c.js']);
   assert.match(leads.find((l) => l.rule === 'dynamic-code').snippet, /near column/);
   assert.ok(!JSON.stringify(leads).includes(value));
+});
+
+test('an example that the app imports is part of the app, in every language', (t) => {
+  const used = (files, bad) => {
+    const demo = Object.fromEntries(bad.flatMap((name) => [name, name.replace(/(\w+)(\.\w+)$/, 'unused$2')]).map((name) => [name, 'x = eval(y)']));
+    return scan(project(t, { ...demo, ...files })).leads.filter((l) => l.rule === 'dynamic-code' && !l.likely_not_production).map((l) => l.file).sort();
+  };
+  const cases = [
+    [{ 'app.py': 'from examples.handlers import run\n' }, ['examples/handlers.py']],
+    [{ 'app.py': 'from examples import (\n  one,  # first\n  two as t,\n)\nimport os, docs.three as d\n' }, ['docs/three.py', 'examples/one.py', 'examples/two.py']],
+    [{ 'src/app.py': 'from ..examples import one\nm = importlib.import_module("examples.two")\n' }, ['examples/one.py', 'examples/two.py']],
+    [{ Procfile: 'web: gunicorn docs.app:app\nworker: python -m examples.job' }, ['docs/app.py', 'examples/job.py']],
+    [{ 'src/app.ts': "import a from '@/examples/a';\nimport b from 'examples/b';\n" }, ['examples/a.ts', 'examples/b.ts']],
+    [{ 'app.rb': "require_relative 'examples/a'\nrequire './docs/b'\n" }, ['docs/b.rb', 'examples/a.rb']],
+    [{ 'index.php': "<?php require_once __DIR__ . '/examples/a.php';\ninclude('docs/b.php');" }, ['docs/b.php', 'examples/a.php']],
+  ];
+  for (const [files, bad] of cases) assert.deepEqual(used(files, bad), bad, Object.keys(files)[0]);
+  for (const name of ['test_app.py', 'conftest.py', 'README.md']) assert.deepEqual(used({ [name]: 'from examples import a\n' }, ['examples/a.py']), [], name);
+
+  const code = 'package x\nvar c = &tls.Config{InsecureSkipVerify: true}\n';
+  const { leads } = scan(project(t, { 'main.go': 'package main\nimport (\n\t"fmt"\n\tdemo "example.com/app/examples/demo"\n)\n', 'examples/demo/a.go': code, 'examples/other/a.go': code, 'main_test.go': 'import "example.com/app/examples/other"' }));
+  assert.deepEqual(leads.filter((l) => l.rule === 'tls-verify-off').map((l) => [l.file, Boolean(l.likely_not_production)]).sort(), [['examples/demo/a.go', false], ['examples/other/a.go', true]]);
 });
 
 test('an example that the app imports is part of the app', (t) => {
