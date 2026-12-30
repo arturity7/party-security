@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { cpSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { cli, doc, finding, project, reviewed, save, write } from './helpers.mjs';
+import { pathToFileURL } from 'node:url';
+import { SCRIPTS, cli, doc, finding, project, reviewed, save, write } from './helpers.mjs';
 
 test('gate: only a review made here opens it', (t) => {
   const root = reviewed(t);
@@ -44,13 +46,28 @@ test('report: a scan that came with the project, or was edited, clears nothing',
 test('report: works when the home folder cannot be written', (t) => {
   const root = project(t, { 'app.js': 'one\ntwo\n', file: 'x' });
   save(root, doc());
-  const home = process.env.PARTY_SECURITY_HOME;
-  process.env.PARTY_SECURITY_HOME = join(root, 'file');
-  t.after(() => { process.env.PARTY_SECURITY_HOME = home; });
+  const home = process.env.PARTY_TEST_HOME;
+  process.env.PARTY_TEST_HOME = join(root, 'file');
+  t.after(() => { process.env.PARTY_TEST_HOME = home; });
   const { code, out } = cli('report.mjs', root);
   assert.equal(code, 0);
   assert.match(out, /CLEARED[\s\S]*could not write to ~\/\.party-security, so the gate will not accept/);
   for (const name of ['report.html', 'report.md', 'verdict.json']) assert.match(readFileSync(join(root, '.party-security', name), 'utf8'), /not verified: no access/, name);
+});
+
+test('a project cannot move the notes with an environment variable', (t) => {
+  const root = project(t, {});
+  const script = `
+    import { mock } from 'node:test';
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const { isRemembered } = await import(${JSON.stringify(new URL('./lib/record.mjs', pathToFileURL(SCRIPTS)).href)});
+    mock.method(fs, 'readFileSync', (path) => { console.log(String(path)); throw new Error(); });
+    syncBuiltinESMExports();
+    isRemembered(process.argv[1]);`;
+  const home = join(root, 'home');
+  const { stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', script, root], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, PARTY_SECURITY_HOME: home } });
+  assert.ok(stdout.includes('.party-security') && !stdout.includes(home), stdout + stderr);
 });
 
 test('gate: a possible serious problem needs a human look first', (t) => {

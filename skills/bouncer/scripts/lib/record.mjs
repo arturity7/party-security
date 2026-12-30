@@ -5,12 +5,14 @@
 
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { REPORT_DIR, safeWrite } from './output.mjs';
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
-const place = (kind, name) => join(process.env.PARTY_SECURITY_HOME || homedir(), REPORT_DIR, kind, `${name}.txt`);
+// The home folder of your account, and not $HOME: a project can bring settings that
+// change environment variables, and move the notes to a place where it can write.
+const place = (kind, name) => join(userInfo().homedir, REPORT_DIR, kind, `${name}.txt`);
 const nameOf = (root) => sha256(realpathSync.native(root));
 const fingerprint = (root) => sha256(['leads.json', 'findings.json', 'verdict.json'].map((name) => sha256(readFileSync(join(root, REPORT_DIR, name)))).join());
 

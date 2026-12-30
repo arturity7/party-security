@@ -1,3 +1,4 @@
+import './home.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -9,9 +10,10 @@ import { rememberScan } from '../skills/bouncer/scripts/lib/record.mjs';
 import { snapshot } from '../skills/bouncer/scripts/lib/repo.mjs';
 
 // Tests must not leave notes in your real home folder.
-process.env.PARTY_SECURITY_HOME = mkdtempSync(join(tmpdir(), 'party-home-'));
-process.on('exit', () => rmSync(process.env.PARTY_SECURITY_HOME, { recursive: true, force: true }));
+process.env.PARTY_TEST_HOME = mkdtempSync(join(tmpdir(), 'party-home-'));
+process.on('exit', () => rmSync(process.env.PARTY_TEST_HOME, { recursive: true, force: true }));
 
+const HOME = new URL('./home.mjs', import.meta.url).href;
 export const SCRIPTS = fileURLToPath(new URL('../skills/bouncer/scripts/', import.meta.url));
 
 /** Temporary project, removed after the test. Git is slow on Windows: ask for it only when it matters. */
@@ -32,7 +34,7 @@ export const run = (root, ...args) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 export const commit = (root) => { run(root, 'add', '-A'); run(root, 'commit', '-qm', 'x', '--allow-empty'); };
 export const cliWith = (input, script, ...args) => {
-  const r = spawnSync(process.execPath, [join(SCRIPTS, script), ...args], { encoding: 'utf8', input });
+  const r = spawnSync(process.execPath, ['--import', HOME, join(SCRIPTS, script), ...args], { encoding: 'utf8', input });
   return { code: r.status, out: r.stdout + r.stderr };
 };
 export const cli = (...args) => cliWith('', ...args);
