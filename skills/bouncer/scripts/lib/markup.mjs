@@ -2,7 +2,7 @@
 // reads the expression after the "=" and lists those values. It does not run code
 // and it knows only common shapes: what it does not understand counts as not escaped.
 
-const MAX_STEPS = 3_000_000; // for one file
+const MAX_STEPS = 1_000_000; // for one file. A page of 700 lines needs about 50,000
 const MAX_DEPTH = 40;
 const TRUSTED = /^(?:DOMPurify\.sanitize|_\.escape)$/;
 const NUMBER = /^(?:Number|parseInt|parseFloat|Math\.\w+)$/;

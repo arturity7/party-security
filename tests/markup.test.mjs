@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { assignments, escapers } from '../skills/bouncer/scripts/lib/markup.mjs';
 import { scan } from '../skills/bouncer/scripts/lib/scan.mjs';
 import { project } from './helpers.mjs';
 
@@ -69,13 +70,16 @@ test('other ways to write HTML, and code that cannot be read, stay a lead', (t) 
   assert.equal(leads(t, { 'a.html': `<script>\n${ESC}x.innerHTML = name;\ny.innerHTML = esc(name);\n</script>` }).length, 1);
 });
 
-test('reading the code stays fast on a hostile file', (t) => {
+test('reading the code stays fast on a hostile text', () => {
   const fill = (unit, n = 400_000) => unit.repeat(Math.floor(n / unit.length));
-  const files = {
-    'a.js': fill('a.innerHTML=`'), 'b.js': fill('a.innerHTML=('), 'c.js': `${ESC}a.innerHTML = \`${fill('${esc(a)}')}\``, 'd.js': `a.innerHTML = ${fill('a+')}a`, 'e.js': `a.innerHTML = ${fill('a?')}`,
-    'f.js': `a.innerHTML = ${fill('`${')}`, 'g.js': fill('const a=(x)=>x.replace(&lt;'), 'h.js': fill('a.innerHTML=a.map(b=>\n'), 'i.js': `a.innerHTML = ${fill('a.b')}`, 'j.js': `a.innerHTML = a${fill(' ')}`, 'k.js': fill('a.innerHTML=a\n'), 'l.js': `${ESC}a.innerHTML = ${fill('esc(a)+')}""`,
-  };
+  const texts = [
+    fill('a.innerHTML=`'), fill('a.innerHTML=('), `${ESC}a.innerHTML = \`${fill('${esc(a)}')}\``, `a.innerHTML = ${fill('a+')}a`, `a.innerHTML = ${fill('a?')}`, `a.innerHTML = ${fill('`${')}`,
+    fill('const a=(x)=>x.replace(&lt;'), fill('a.innerHTML=a.map(b=>\n'), `a.innerHTML = ${fill('a.b')}`, `a.innerHTML = a${fill(' ')}`, fill('a.innerHTML=a\n'), `${ESC}a.innerHTML = ${fill('esc(a)+')}""`,
+  ];
   const start = Date.now();
-  scan(project(t, files));
+  for (const text of texts) {
+    const names = escapers(text);
+    assignments(text, (name) => names.has(name));
+  }
   assert.ok(Date.now() - start < 10_000, `took ${Date.now() - start} ms`);
 });
